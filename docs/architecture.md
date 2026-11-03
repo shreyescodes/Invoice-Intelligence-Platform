@@ -167,11 +167,21 @@ its metadata (features, calibration, evaluation) are versioned together.
 
 ### Approval policy and controls
 
+The routing and approval rules live in a policy file written in the
+[policy language](policy-language.md) ([ADR 0005](adr/0005-policy-language.md)). The file is compiled
+and type-checked at startup. The default rules:
+
 - **Straight-through** only when every check passes, the risk score is below
   `ANOMALY_REVIEW_THRESHOLD`, the amount is within `AUTO_APPROVE_LIMIT` and extraction confidence is at
   least `MIN_EXTRACTION_CONFIDENCE`.
-- **Segregation of duties:** the uploader of an invoice can never approve or reject it, admins included.
 - **Delegation of authority:** approvers can approve up to `APPROVER_LIMIT`; anything above needs an admin.
+
+A `checks` policy can add custom checks, which are stored and shown like the built-in ones. The policy
+version (a hash of the file) is recorded with every automated decision. These controls are in code and
+can't be changed by a policy file:
+
+- **Segregation of duties:** the uploader of an invoice can never approve or reject it, admins included.
+- **Role:** only approvers and administrators can approve or reject.
 - **Optimistic locking:** a `version` column makes two concurrent decisions on the same invoice
   impossible; the loser gets `409 Conflict`.
 - **Audit trail:** every transition writes an `audit_events` row (actor, from/to status, comment,

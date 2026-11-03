@@ -76,6 +76,10 @@ class Settings(BaseSettings):
     vendor_sync_interval_seconds: int = 600
 
     # --- Approval policy ---------------------------------------------------------
+    # Rules for extra checks, straight-through processing and approval limits, in the policy language
+    # (docs/policy-language.md). Unset = app/services/default_policy.rules. The thresholds below are
+    # what the rules read as config.*.
+    policy_file: Path | None = None
     auto_approve_limit: Decimal = Decimal("250000")
     approver_limit: Decimal = Decimal("1000000")
     anomaly_review_threshold: float = 0.5

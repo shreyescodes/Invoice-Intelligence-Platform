@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.db import utcnow
 from app.models import (
+    CheckStatus,
     Invoice,
     InvoiceCheck,
     InvoiceLineItem,
@@ -24,12 +25,13 @@ from app.models import (
     Vendor,
 )
 from app.observability import PIPELINE_DURATION, PIPELINE_OUTCOMES, get_logger
+from app.policylang import Policy
 from app.services import jobs
 from app.services.anomaly import AnomalyModel, HistoricalInvoice, build_features, explain
 from app.services.erp import Erp, ErpRejectedError
 from app.services.extraction import ExtractionError, ExtractionResult, InvoiceExtractor
 from app.services.invoices import invoice_number_key, record_event, transition
-from app.services.policy import evaluate_policy
+from app.services.policy import check_inputs, custom_checks, evaluate_policy, invoice_inputs, load_policy
 from app.services.storage import DocumentNotFoundError, DocumentStore
 from app.services.validation import DuplicateCandidate, ValidationContext, validate
 from app.services.vendors import VendorMatch, match_vendor, sync_vendors
@@ -50,6 +52,7 @@ class PipelineServices:
     extractor: InvoiceExtractor
     erp: Erp
     anomaly_model: AnomalyModel
+    policy: Policy = field(default_factory=load_policy)
 
 
 # --- Processing ----------------------------------------------------------------------------------
@@ -220,17 +223,20 @@ def process_invoice(session: Session, services: PipelineServices, invoice_id: uu
     else:
         invoice.anomaly_score, invoice.anomaly_reasons = None, []
 
-    decision = evaluate_policy(
-        report.checks, invoice.anomaly_score, invoice.total_amount, extraction.confidence, settings
-    )
+    inputs = invoice_inputs(invoice, settings, vendor=match.vendor)
+    invoice.checks.extend(custom_checks(services.policy, inputs))
+    inputs["checks"] = check_inputs(invoice.checks)
+    decision = evaluate_policy(services.policy, inputs)
+
     now = utcnow()
     invoice.processed_at = now
     invoice.review_reasons = decision.reasons
     summary: dict[str, Any] = {
         "confidence": extraction.confidence,
         "anomaly_score": invoice.anomaly_score,
-        "failed_checks": [c.code for c in report.checks if c.status.value == "fail"],
-        "warnings": [c.code for c in report.checks if c.status.value == "warn"],
+        "failed_checks": [c.code for c in invoice.checks if c.status is CheckStatus.FAIL],
+        "warnings": [c.code for c in invoice.checks if c.status is CheckStatus.WARN],
+        "policy_version": decision.policy_version,
     }
     if decision.auto_approve:
         invoice.auto_approved = True

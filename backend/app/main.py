@@ -150,6 +150,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        from app.services.policy import get_policy
+
+        policy = get_policy(settings)  # refuse to start with a policy file that doesn't compile
+        log.info("policy_loaded", file=policy.filename, version=policy.version)
         stop = None
         if settings.embedded_worker:
             from app.runtime import build_pipeline_services

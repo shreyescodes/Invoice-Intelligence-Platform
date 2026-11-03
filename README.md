@@ -38,7 +38,7 @@ automatically** or **routed to an approver with the exact reasons it was stopped
 | **Vendor match** | The vendor is resolved against a local replica of the ERP supplier master by GSTIN, falling back to fuzzy name matching (flagged as a warning). | [`vendors.py`](backend/app/services/vendors.py) |
 | **Validation** | Ten rules: required fields, vendor master, duplicates (normalised invoice number, or same amount within a week), line totals, invoice total, GST slab, dates, PO reference, **2-way price match** and **3-way goods-receipt match** against quantities received but not yet invoiced. | [`validation.py`](backend/app/services/validation.py) |
 | **Risk scoring** | An Isolation Forest scores vendor-relative features (amount vs. the vendor's median, tax-rate drift, re-billing gaps, round sums). The score is calibrated to 0–1 and always comes with plain-language reasons. | [`anomaly.py`](backend/app/services/anomaly.py) |
-| **Policy** | Auto-approve only if every check passed, the amount is under the auto-approval limit, extraction is confident and the risk is low. Otherwise the invoice goes to review. | [`policy.py`](backend/app/services/policy.py) |
+| **Policy** | Rules in a small typed [policy language](docs/policy-language.md) add custom checks, decide which invoices go to review and set approval limits. The default rules auto-approve only if every check passed, the amount is under the auto-approval limit, extraction is confident and the risk is low. A policy file is compiled and type-checked before it can run, and every decision records the policy version. | [`default_policy.rules`](backend/app/services/default_policy.rules), [`policylang/`](backend/app/policylang) |
 | **Approval** | Approvers decide in the UI. Segregation of duties (nobody approves an invoice they uploaded), approval limits by role, optimistic locking against double decisions, and a full audit trail. | [`invoices.py`](backend/app/services/invoices.py) |
 | **ERP posting** | Approved invoices are posted to the ERP with an idempotency key, so retries can never double-book. Transient failures retry with exponential backoff; business rejections park the invoice for an operator. | [`pipeline.py`](backend/app/services/pipeline.py) |
 | **Analytics** | KPI dashboard (spend, straight-through rate, cycle time, exceptions) and an **Ask** page that answers questions with read-only SQL, curated or LLM-generated, behind an AST-level guard. | [`analytics.py`](backend/app/services/analytics.py), [`ask.py`](backend/app/services/ask.py) |
@@ -49,7 +49,7 @@ The platform's own logic is real and tested. The systems around it are stand-ins
 
 | Part | Status |
 |---|---|
-| Extraction, validation rules, 3-way match, approval policy, segregation of duties, audit trail, job queue, retries, idempotent posting, auth, SQL guard, API, UI | **Real.** 129 backend tests, Playwright end-to-end tests; runs locally against SQLite and in CI against PostgreSQL. |
+| Extraction, validation rules, 3-way match, policy language and approval policy, segregation of duties, audit trail, job queue, retries, idempotent posting, auth, SQL guard, API, UI | **Real.** 256 backend tests, Playwright end-to-end tests; runs locally against SQLite and in CI against PostgreSQL. |
 | Extraction on documents this project didn't create | **Measured** on 115 public invoices; see [below](#extraction-accuracy-on-real-invoices). |
 | ZUGFeRD / Factur-X e-invoice reading | **Real**, exercised on 104 corpus e-invoices. |
 | ERP: ERPNext | **Real.** [`erpnext.py`](backend/app/services/erpnext.py) reads suppliers, purchase orders and goods receipts from ERPNext and posts submitted Purchase Invoices against the PO, idempotently. CI starts ERPNext v16, books a supplier, items, POs and goods receipts, and runs the pipeline against it ([test](backend/tests/integration/test_erpnext_live.py)). |
@@ -238,6 +238,7 @@ in [`backend/app/config.py`](backend/app/config.py). The important ones:
 | `ERP_PROVIDER` | `sap_mock` | `sap_mock` (erp-mock) or `erpnext` |
 | `ERP_BASE_URL` / `ERP_API_KEY` / `ERP_API_SECRET` | mock | ERP location and credentials (an ERPNext API key and secret) |
 | `ERPNEXT_TAX_ACCOUNT` / `ERPNEXT_COMPANY` | — | ERPNext account head for invoice tax (required), and the company if the site has several |
+| `POLICY_FILE` | built-in | Policy rules ([reference](docs/policy-language.md)); check a file with `iip check-policy FILE` |
 | `AUTO_APPROVE_LIMIT` | `250000` | Largest invoice that may be approved without a human |
 | `APPROVER_LIMIT` | `1000000` | Largest invoice an approver (not admin) may approve |
 | `ANOMALY_REVIEW_THRESHOLD` | `0.5` | Risk score at which an invoice goes to review |
@@ -249,7 +250,7 @@ in [`backend/app/config.py`](backend/app/config.py). The important ones:
 
 ```bash
 cd backend
-uv run pytest                 # 129 tests (3 more need live ERPNext); set TEST_DATABASE_URL to run them against PostgreSQL
+uv run pytest                 # 256 tests (3 more need live ERPNext); set TEST_DATABASE_URL to run them against PostgreSQL
 uv run python -m benchmarks.realworld.run   # extraction accuracy on 115 public invoices
 uv run ruff check . && uv run ruff format --check .
 uv run mypy app               # strict mode
@@ -274,6 +275,7 @@ site ([`deploy/erpnext`](deploy/erpnext/compose.yml)).
 backend/              FastAPI app, worker and CLI (one image, three roles)
   app/api/            HTTP routes and dependencies (auth, roles)
   app/services/       extraction, validation, anomaly model, policy, pipeline, ERP client, analytics
+  app/policylang/     the policy language: lexer, parser, type checker, compiler
   app/demo/           invoice PDF renderer and demo seed
   migrations/         Alembic migrations (schema + analytics views)
   tests/              unit, API and end-to-end pipeline tests; integration/ runs against live ERPNext
@@ -297,6 +299,9 @@ samples/invoices/     the demo PDFs
   invoice id), and handlers check the current state before acting, so a retried job is harmless.
 - **Explainable automation.** Every automated decision stores its reasons (failed checks, risk drivers,
   policy limits), and every state change writes an audit event with the actor.
+- **Policy as checked code.** Routing and approval rules are written in a small language that is
+  type-checked against the invoice schema before it runs, can't fail at runtime, and treats missing
+  data like SQL `NULL` ([ADR 0005](docs/adr/0005-policy-language.md)).
 - **Operability.** Structured JSON logs with request ids, Prometheus metrics for HTTP, the pipeline,
   the queue and ERP calls, alert rules, liveness and readiness probes, and stale-lock recovery for
   crashed workers. See [docs/operations.md](docs/operations.md).
@@ -306,7 +311,8 @@ samples/invoices/     the demo PDFs
 Architecture decision records: [0001 PostgreSQL instead of Cosmos DB + Snowflake](docs/adr/0001-single-postgres-database.md) ·
 [0002 database-backed job queue](docs/adr/0002-database-job-queue.md) ·
 [0003 guarded text-to-SQL](docs/adr/0003-guarded-text-to-sql.md) ·
-[0004 pluggable extraction](docs/adr/0004-pluggable-extraction.md)
+[0004 pluggable extraction](docs/adr/0004-pluggable-extraction.md) ·
+[0005 policy language](docs/adr/0005-policy-language.md)
 
 ## Limitations
 

@@ -163,6 +163,22 @@ def _openapi(args: argparse.Namespace) -> None:
         print(f"Wrote {args.out}")
 
 
+def _check_policy(args: argparse.Namespace) -> None:
+    from app.config import get_settings
+    from app.policylang import PolicyError
+    from app.services.policy import DEFAULT_POLICY_FILE, SECTIONS, load_policy
+
+    path = Path(args.file) if args.file else (get_settings().policy_file or DEFAULT_POLICY_FILE)
+    try:
+        policy = load_policy(path)
+    except OSError as exc:
+        sys.exit(f"Cannot read {path}: {exc.strerror or exc}")
+    except PolicyError as exc:
+        sys.exit(str(exc))
+    counts = ", ".join(f"{spec.name} {len(policy.rule_names(spec.name))}" for spec in SECTIONS)
+    print(f"{path}: OK (version {policy.version}; rules: {counts})")
+
+
 def _worker(_: argparse.Namespace) -> None:
     from app.worker import main as worker_main
 
@@ -200,6 +216,10 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("export-openapi", help="write the OpenAPI document")
     p.add_argument("--out", default="-")
     p.set_defaults(func=_openapi)
+
+    p = sub.add_parser("check-policy", help="compile a policy file and report any errors")
+    p.add_argument("file", nargs="?", help="policy file (default: POLICY_FILE, or the built-in policy)")
+    p.set_defaults(func=_check_policy)
 
     sub.add_parser("worker", help="run the background worker").set_defaults(func=_worker)
 
