@@ -10,7 +10,6 @@ import hashlib
 import re
 import unicodedata
 import uuid
-from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
@@ -28,8 +27,9 @@ from app.errors import (
 )
 from app.models import AuditEvent, Invoice, InvoiceStatus, JobKind, User, UserRole
 from app.observability import DECISIONS, INVOICES_UPLOADED, get_logger
+from app.policylang import Policy
 from app.services import jobs
-from app.services.policy import approval_limit
+from app.services.policy import approval_denial, get_policy, invoice_inputs
 from app.services.storage import DocumentStore
 
 log = get_logger(__name__)
@@ -112,10 +112,13 @@ def transition(
 
 
 class InvoiceService:
-    def __init__(self, session: Session, settings: Settings, store: DocumentStore) -> None:
+    def __init__(
+        self, session: Session, settings: Settings, store: DocumentStore, policy: Policy | None = None
+    ) -> None:
         self.session = session
         self.settings = settings
         self.store = store
+        self.policy = policy or get_policy(settings)
 
     def get(self, invoice_id: uuid.UUID) -> Invoice:
         invoice = self.session.get(Invoice, invoice_id)
@@ -185,9 +188,10 @@ class InvoiceService:
     def approve(self, invoice_id: uuid.UUID, user: User, comment: str | None) -> Invoice:
         invoice = self.get(invoice_id)
         self._check_can_decide(invoice, user)
-        limit = approval_limit(user.role, self.settings)
-        if limit is not None and (invoice.total_amount or Decimal("0")) > limit:
-            raise PermissionDeniedError(f"Invoices above {limit:,.0f} need an administrator's approval")
+        # Approval rules from the policy file (approval limits by role, ...).
+        denial = approval_denial(self.policy, invoice_inputs(invoice, self.settings, vendor=invoice.vendor), user)
+        if denial is not None:
+            raise PermissionDeniedError(denial.message, rule=denial.rule)
         if invoice.vendor_id is None:
             raise InvalidStateError("Assign a vendor from the vendor master before approving")
 

@@ -24,6 +24,21 @@ GST_SLABS = (Decimal("0"), Decimal("5"), Decimal("12"), Decimal("18"), Decimal("
 TAX_RATE_TOLERANCE_PP = Decimal("0.25")
 DESCRIPTION_MATCH_THRESHOLD = 70
 STALE_AFTER_DAYS = 180
+# Codes of the checks below; custom checks from the policy file may not reuse them.
+BUILT_IN_CHECK_CODES = frozenset(
+    {
+        "REQUIRED_FIELDS",
+        "VENDOR_MATCH",
+        "DUPLICATE",
+        "LINE_TOTALS",
+        "INVOICE_TOTAL",
+        "TAX_RATE",
+        "DATES",
+        "PO_MATCH",
+        "PRICE_MATCH",
+        "GOODS_RECEIPT",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)

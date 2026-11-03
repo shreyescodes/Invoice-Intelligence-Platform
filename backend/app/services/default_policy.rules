@@ -1,0 +1,60 @@
+# Accounts-payable policy
+#
+# The policy the platform ships with. To change it, copy this file, edit the copy and point
+# POLICY_FILE at it. `iip check-policy path/to/file.rules` compiles a file and reports every problem
+# without starting anything; the API and the worker refuse to start with a policy that doesn't compile.
+# The language is described in docs/policy-language.md.
+#
+# Limits and thresholds are read from configuration (config.*), so they can still be tuned with
+# environment variables (AUTO_APPROVE_LIMIT, APPROVER_LIMIT, ...) without editing this file.
+
+
+# --- Extra validation checks -----------------------------------------------------------------------
+# Rules in a `checks` policy add checks to the invoice, shown to reviewers next to the built-in ones.
+# The rule name becomes the check code; `warn` and `fail` both send the invoice to review. Example:
+#
+#   policy checks
+#
+#   rule short_payment_terms
+#     when invoice.due_date - invoice.date < vendor.payment_terms_days * 1 day
+#     warn "Due in {days(invoice.due_date - invoice.date)} days, but the agreed terms are {vendor.payment_terms_days} days"
+
+
+# --- Straight-through processing -------------------------------------------------------------------
+# An invoice is approved and posted without a human only if no rule here fires. Each rule that fires
+# becomes a reason on the review screen, in this order.
+
+policy routing
+
+rule failed_checks
+  for check in checks
+  when check.status == "fail"
+  review check.message
+
+rule check_warnings
+  for check in checks
+  when check.status == "warn"
+  review check.message
+
+rule unusual_for_vendor
+  when anomaly.score >= config.anomaly_review_threshold
+  review "Anomaly score {anomaly.score:.2f} is above the review threshold ({config.anomaly_review_threshold:.2f})"
+
+rule above_auto_approval_limit
+  when invoice.total > config.auto_approve_limit
+  review "Amount exceeds the auto-approval limit of {config.auto_approve_limit:,.0f}"
+
+rule low_extraction_confidence
+  when extraction.confidence < config.min_extraction_confidence
+  review "Extraction confidence {extraction.confidence:.0%} is below {config.min_extraction_confidence:.0%}"
+
+
+# --- Delegation of authority -----------------------------------------------------------------------
+# Who may approve what. Only approvers and administrators can approve at all, and nobody can approve
+# an invoice they uploaded; those controls are enforced in code. Rules here add restrictions on top.
+
+policy approval
+
+rule above_approver_limit
+  when approver.role == "approver" and (invoice.total ?? 0) > config.approver_limit
+  deny "Invoices above {config.approver_limit:,.0f} need an administrator's approval"

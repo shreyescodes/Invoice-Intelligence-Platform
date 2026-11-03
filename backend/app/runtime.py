@@ -10,6 +10,7 @@ from app.services.erp import build_erp_client
 from app.services.extraction import build_extractor
 from app.services.llm import LLMClient, build_llm_client
 from app.services.pipeline import PipelineServices
+from app.services.policy import get_policy
 from app.services.storage import DocumentStore, build_document_store
 
 
@@ -36,4 +37,5 @@ def build_pipeline_services(settings: Settings | None = None) -> PipelineService
         extractor=build_extractor(settings, get_llm()),
         erp=build_erp_client(settings),
         anomaly_model=get_anomaly_model(),
+        policy=get_policy(settings),  # fails fast if the policy file doesn't compile
     )
