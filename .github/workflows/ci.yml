@@ -219,14 +219,26 @@ jobs:
           echo "Invoices that failed processing or posting: $failed"
           docker compose exec -T postgres psql -U iip -d iip -c \
             "select status, last_error from invoices where status = 'failed'"
+          # What the platform posted in this run (history invoices are backdated, so they don't count).
+          recent="posted_at > now() - interval '3 hours'"
+          expected=$(docker compose exec -T postgres psql -U iip -d iip -tAc "select count(*) from invoices where $recent")
+          docker compose exec -T postgres psql -U iip -d iip -c \
+            "select invoice_number, vendor_name, total_amount, auto_approved, erp_document_number
+             from invoices where $recent order by invoice_number"
           # Asked with the platform's own API credentials, so this also proves the integration user's access.
-          posted=$(curl -sf -G http://localhost:8180/api/resource/Purchase%20Invoice \
+          invoices=$(curl -sf -G http://localhost:8180/api/resource/Purchase%20Invoice \
             -H "Authorization: token iip-local-api-key:iip-local-api-secret-change-me" \
-            --data-urlencode 'filters=[["docstatus","=",1]]' --data-urlencode 'limit_page_length=100' \
-            | jq '.data | length')
-          echo "Submitted Purchase Invoices in ERPNext: $posted (the demo auto-approves 4)"
+            --data-urlencode 'filters=[["docstatus","=",1]]' \
+            --data-urlencode 'fields=["name","supplier","bill_no","grand_total"]' \
+            --data-urlencode 'limit_page_length=100')
+          echo "$invoices" | jq -r '.data[] | [.name, .supplier, .bill_no, .grand_total] | @tsv'
+          posted=$(echo "$invoices" | jq '.data | length')
+          twice=$(echo "$invoices" | jq '[.data[] | "\(.supplier)/\(.bill_no)"] | group_by(.) | map(select(length > 1)) | length')
+          echo "Posted by the platform: $expected. Submitted Purchase Invoices in ERPNext: $posted. Booked twice: $twice."
           test "$failed" = "0"
           test "$posted" -ge 4
+          test "$posted" = "$expected"
+          test "$twice" = "0"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
