@@ -176,6 +176,14 @@ jobs:
     needs: [backend, frontend]
     steps:
       - uses: actions/checkout@v4
+      # The app images plus ERPNext, MariaDB and Postgres nearly fill a standard runner's disk. These
+      # preinstalled toolchains are never used here, so delete them first (on the throwaway runner).
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          docker system prune --all --force
+          df -h /
       - name: Start the stack (builds the ERPNext site and loads the demo company into it)
         run: docker compose up --build --detach --wait --wait-timeout 1200 web worker
       - name: ERPNext setup output
