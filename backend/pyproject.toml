@@ -120,8 +120,11 @@ filterwarnings = [
 [tool.coverage.run]
 source = ["app"]
 omit = ["app/demo/*", "app/cli.py"]
+branch = true
 
 [tool.coverage.report]
 show_missing = true
 skip_covered = true
+# Currently 89% (lines and branches). CI fails if a change drops coverage below this.
+fail_under = 85
 exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError"]

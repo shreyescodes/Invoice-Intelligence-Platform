@@ -19,7 +19,7 @@ TEST_DATABASE_URL=postgresql+psycopg://iip:iip@localhost:5433/iip_test uv run py
 
 # frontend
 cd frontend
-npm run lint && npm run typecheck && npm test && npm run build
+npm run lint && npm run typecheck && npm run test:coverage && npm run build
 ```
 
 ## Conventions
