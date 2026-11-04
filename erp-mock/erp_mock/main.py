@@ -62,7 +62,7 @@ class ErpStore:
             if key in self._idempotency:
                 return self._idempotency[key], False
             if payload.Supplier not in self.suppliers:
-                raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Supplier {payload.Supplier} unknown")
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Supplier {payload.Supplier} unknown")
             for existing in self.invoices.values():
                 if (
                     existing["Supplier"] == payload.Supplier
@@ -72,14 +72,14 @@ class ErpStore:
 
             po = self.purchase_orders.get(payload.PurchaseOrder or "")
             if payload.PurchaseOrder and po is None:
-                raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Purchase order not found")
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Purchase order not found")
             if po is not None:
                 items = {i["PurchaseOrderItem"]: i for i in po["Items"]}
                 for line in payload.Items:
                     item = items.get(line.PurchaseOrderItem)
                     if item is None:
                         raise HTTPException(
-                            status.HTTP_422_UNPROCESSABLE_ENTITY, f"PO item {line.PurchaseOrderItem} not found"
+                            status.HTTP_422_UNPROCESSABLE_CONTENT, f"PO item {line.PurchaseOrderItem} not found"
                         )
                     open_qty = Decimal(item["ReceivedQuantity"]) - Decimal(item["InvoicedQuantity"])
                     if line.Quantity > open_qty:

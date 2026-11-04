@@ -11,6 +11,7 @@
     "lint": "oxlint --deny-warnings src e2e",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
     "e2e": "playwright test",
     "screenshots": "playwright test --project=screenshots",
     "gen:api": "openapi-typescript openapi.json -o src/lib/schema.d.ts"
@@ -37,6 +38,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
+    "@vitest/coverage-v8": "^5.0.5",
     "jsdom": "^30.1.3",
     "openapi-typescript": "^7.13.0",
     "oxlint": "^1.90.0",

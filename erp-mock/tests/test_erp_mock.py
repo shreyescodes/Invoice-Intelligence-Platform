@@ -72,3 +72,52 @@ def test_rejects_duplicate_supplier_invoice_number(client: TestClient) -> None:
         "/api/supplier-invoices", json=duplicate, headers={**HEADERS, "Idempotency-Key": "second-key"}
     )
     assert response.status_code == 409
+
+
+def test_health_and_company(client: TestClient) -> None:
+    assert client.get("/health").json() == {"status": "ok"}
+    assert client.get("/api/company", headers=HEADERS).json()["CompanyCode"]
+
+
+def test_supplier_lookup(client: TestClient) -> None:
+    assert client.get("/api/suppliers/100010", headers=HEADERS).json()["Supplier"] == "100010"
+    assert client.get("/api/suppliers/999999", headers=HEADERS).status_code == 404
+
+
+def test_purchase_orders_can_be_filtered_by_supplier(client: TestClient) -> None:
+    orders = client.get("/api/purchase-orders", params={"supplier": "100010"}, headers=HEADERS).json()["value"]
+    assert orders
+    assert {po["Supplier"] for po in orders} == {"100010"}
+    everything = client.get("/api/purchase-orders", headers=HEADERS).json()["value"]
+    assert len(everything) > len(orders)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "detail"),
+    [
+        ({"Supplier": "999999"}, "Supplier 999999 unknown"),
+        ({"PurchaseOrder": "4599999999"}, "Purchase order not found"),
+        ({"Items": [{"PurchaseOrderItem": "990", "Quantity": "1", "Amount": "1"}]}, "PO item 990 not found"),
+    ],
+)
+def test_rejects_invoices_that_do_not_match_the_erp(
+    client: TestClient, overrides: dict[str, object], detail: str
+) -> None:
+    response = client.post(
+        "/api/supplier-invoices", json=_invoice(**overrides), headers={**HEADERS, "Idempotency-Key": "bad-invoice"}
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == detail
+
+
+def test_invoice_without_a_purchase_order_is_posted(client: TestClient) -> None:
+    body = _invoice(PurchaseOrder=None, Items=[])
+    response = client.post("/api/supplier-invoices", json=body, headers={**HEADERS, "Idempotency-Key": "non-po-001"})
+    assert response.status_code == 201
+    assert response.json()["Status"] == "posted"
+
+
+def test_injected_failures_return_503(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(main, "FAILURE_RATE", 1.0)
+    assert client.get("/api/suppliers", headers=HEADERS).status_code == 503
+    assert client.get("/health").status_code == 200  # only the API is affected

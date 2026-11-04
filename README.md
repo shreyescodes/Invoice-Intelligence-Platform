@@ -49,7 +49,7 @@ The platform's own logic is real and tested. The systems around it are stand-ins
 
 | Part | Status |
 |---|---|
-| Extraction, validation rules, 3-way match, policy language and approval policy, segregation of duties, audit trail, job queue, retries, idempotent posting, auth, SQL guard, API, UI | **Real.** 256 backend tests, Playwright end-to-end tests; runs locally against SQLite and in CI against PostgreSQL. |
+| Extraction, validation rules, 3-way match, policy language and approval policy, segregation of duties, audit trail, job queue, retries, idempotent posting, auth, SQL guard, API, UI | **Real.** 256 backend and 101 frontend tests with [enforced coverage](#test-coverage), Playwright end-to-end tests; runs locally against SQLite and in CI against PostgreSQL. |
 | Extraction on documents this project didn't create | **Measured** on 115 public invoices; see [below](#extraction-accuracy-on-real-invoices). |
 | ZUGFeRD / Factur-X e-invoice reading | **Real**, exercised on 104 corpus e-invoices. |
 | ERP: ERPNext | **Real.** [`erpnext.py`](backend/app/services/erpnext.py) reads suppliers, purchase orders and goods receipts from ERPNext and posts submitted Purchase Invoices against the PO, idempotently. CI starts ERPNext v16, books a supplier, items, POs and goods receipts, and runs the pipeline against it ([test](backend/tests/integration/test_erpnext_live.py)). |
@@ -250,18 +250,32 @@ in [`backend/app/config.py`](backend/app/config.py). The important ones:
 
 ```bash
 cd backend
-uv run pytest                 # 256 tests (3 more need live ERPNext); set TEST_DATABASE_URL to run them against PostgreSQL
+uv run pytest --cov           # 256 tests (3 more need live ERPNext); set TEST_DATABASE_URL to run them against PostgreSQL
 uv run python -m benchmarks.realworld.run   # extraction accuracy on 115 public invoices
 uv run ruff check . && uv run ruff format --check .
 uv run mypy app               # strict mode
 
 cd frontend
-npm test                      # Vitest
+npm run test:coverage         # Vitest with coverage (npm test without)
 npm run lint && npm run typecheck
 npm run e2e                   # Playwright smoke tests against a running stack
 npm run screenshots           # regenerate docs/screenshots against a freshly seeded stack
 npm run gen:api               # regenerate TypeScript types from openapi.json
 ```
+
+### Test coverage
+
+| Part | Tests | Coverage | CI fails below | Configured in |
+|---|---|---|---|---|
+| Backend | 256 | 89% (lines and branches) | 85% | [`backend/pyproject.toml`](backend/pyproject.toml) |
+| Frontend | 101 | 95% lines, 84% branches | 90% lines, 80% branches | [`frontend/vite.config.ts`](frontend/vite.config.ts) |
+| ERP mock | 13 | 99% (lines and branches) | 85% | [`erp-mock/pyproject.toml`](erp-mock/pyproject.toml) |
+
+Each CI run shows the coverage tables in its job summary, and keeps the reports (`coverage.xml`,
+`lcov.info`) as downloadable artifacts. Frontend tests render each page against an in-memory fake of the
+API ([`src/test/`](frontend/src/test)), so they exercise the real data fetching, routing and auth. The
+charts only draw at a real screen size, so they are exercised by the Playwright smoke tests, which load
+the overview in a browser, rather than by these unit tests.
 
 [CI](.github/workflows/ci.yml) runs the backend suite on **both PostgreSQL and SQLite**, checks that the
 committed OpenAPI contract and generated client types are in sync, lints and builds the frontend,
