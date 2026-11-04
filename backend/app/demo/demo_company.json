@@ -2,11 +2,14 @@
   "company": {
     "name": "Acme Manufacturing India Pvt Ltd",
     "tax_id": "29AAACA4821K1Z6",
-    "address": [
-      "Plot 18, KIADB Industrial Area",
-      "Doddaballapur, Bengaluru 561203",
-      "Karnataka, India"
-    ]
+    "address": {
+      "line1": "Plot 18, KIADB Industrial Area",
+      "line2": "Doddaballapur",
+      "city": "Bengaluru",
+      "postal_code": "561203",
+      "region": "Karnataka",
+      "country": "India"
+    }
   },
   "suppliers": [
     {

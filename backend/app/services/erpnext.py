@@ -147,7 +147,33 @@ class ErpNextClient(HttpErp):
             name=self.company["company_name"],
             tax_id=self.company.get("tax_id") or None,
             currency=self.company["default_currency"],
+            address=self._company_address(),
         )
+
+    def _company_address(self) -> tuple[str, ...]:
+        """The company's own address as printed lines. Only used on documents, so if the site doesn't
+        share it with the integration user, carry on without it."""
+        fields = ["address_line1", "address_line2", "city", "pincode", "state", "country"]
+        filters = [
+            ["Dynamic Link", "link_doctype", "=", "Company"],
+            ["Dynamic Link", "link_name", "=", self.company["name"]],
+            ["is_your_company_address", "=", 1],
+        ]
+        try:
+            rows = self._list("get_company_address", "Address", fields, filters, limit=1)
+        except ErpRejectedError as exc:
+            log.warning("erp_company_address_unavailable", detail=exc.detail)
+            return ()
+        if not rows:
+            return ()
+        row = rows[0]
+        town = " ".join(part for part in (row.get("city"), row.get("pincode")) if part)
+        lines = (
+            row.get("address_line1"),
+            ", ".join(part for part in (row.get("address_line2"), town) if part),
+            ", ".join(part for part in (row.get("state"), row.get("country")) if part),
+        )
+        return tuple(line for line in lines if line)
 
     def _credit_days(self, template: str | None) -> int:
         if not template:

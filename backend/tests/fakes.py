@@ -31,7 +31,26 @@ class FakeErpNext:
     def __init__(self) -> None:
         data = json.loads(DATA_FILE.read_text(encoding="utf-8"))
         company = data["company"]
-        self.company = {"company_name": company["name"], "default_currency": "INR", "tax_id": company["tax_id"]}
+        self.company = {
+            "name": company["name"],
+            "company_name": company["name"],
+            "default_currency": "INR",
+            "tax_id": company["tax_id"],
+        }
+        address = company["address"]
+        self.company_addresses = [
+            {
+                "address_line1": address["line1"],
+                "address_line2": address["line2"],
+                "city": address["city"],
+                "pincode": address["postal_code"],
+                "state": address["region"],
+                "country": address["country"],
+                "is_your_company_address": 1,
+                "link_doctype": "Company",  # from the address's Dynamic Link child table
+                "link_name": company["name"],
+            }
+        ]
         self.suppliers: dict[str, dict[str, Any]] = {}
         self.addresses: dict[str, dict[str, Any]] = {}
         for s in data["suppliers"]:
@@ -158,6 +177,8 @@ class FakeErpNext:
             return list(self.suppliers.values())
         if doctype == "Purchase Order":
             return list(self.purchase_orders.values())
+        if doctype == "Address":
+            return list(self.company_addresses)
         if doctype == "Purchase Invoice Item":
             assert request.url.params["parent"] == "Purchase Invoice"
             return [
@@ -173,7 +194,7 @@ class FakeErpNext:
 
     @staticmethod
     def _matches(row: dict[str, Any], filters: list[list[Any]]) -> bool:
-        for field, op, value in filters:
+        for *_child_table, field, op, value in filters:  # [field, op, value] or [child doctype, field, op, value]
             if field not in row:
                 continue  # e.g. Fiscal Year date bounds: there is only one year
             if op == "=" and row[field] != value:

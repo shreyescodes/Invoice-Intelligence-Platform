@@ -65,6 +65,12 @@ def test_company(client: ErpNextClient) -> None:
         "29AAACA4821K1Z6",
         "INR",
     )
+    assert company.address == ("Plot 18, KIADB Industrial Area", "Doddaballapur, Bengaluru 561203", "Karnataka, India")
+
+
+def test_company_address_is_optional(client: ErpNextClient, fake: FakeErpNext) -> None:
+    fake.company_addresses.clear()
+    assert client.get_company().address == ()
 
 
 def test_purchase_order_carries_received_and_invoiced_quantities(client: ErpNextClient, fake: FakeErpNext) -> None:

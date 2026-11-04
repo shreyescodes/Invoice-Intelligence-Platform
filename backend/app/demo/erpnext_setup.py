@@ -221,6 +221,24 @@ def setup(
             },
         )
     site.update("Company", company, {"tax_id": data["company"]["tax_id"]})
+    address = data["company"]["address"]
+    if site.find("Address", [["address_title", "=", company], ["is_your_company_address", "=", 1]]) is None:
+        site.insert(
+            "Address",
+            {
+                "address_title": company,
+                "address_type": "Billing",
+                "address_line1": address["line1"],
+                "address_line2": address["line2"],
+                "city": address["city"],
+                "state": address["region"],
+                "pincode": address["postal_code"],
+                "country": address["country"],
+                "is_your_company_address": 1,
+                "is_primary_address": 1,
+                "links": [{"link_doctype": "Company", "link_name": company}],
+            },
+        )
     orders = plan_orders(data, today)
     for start, end in {fiscal_year(day) for po in orders for day in (po.order_date, po.receipt_date)}:
         if site.find("Fiscal Year", [["year_start_date", "=", start.isoformat()]]) is None:
