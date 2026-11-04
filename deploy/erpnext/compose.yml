@@ -3,6 +3,8 @@
 #   - on its own, for the live integration tests:
 #       docker compose -f deploy/erpnext/compose.yml up -d
 #       docker compose -f deploy/erpnext/compose.yml wait erpnext-create-site
+# Every service declares what it needs, so starting any one of them (or the platform's services in the
+# main compose file) brings up a complete ERPNext.
 # ERPNext is served on http://localhost:8180 (Administrator / ERPNEXT_ADMIN_PASSWORD, default "admin").
 # Local and demo use only: never expose this setup.
 name: iip-erpnext
@@ -61,6 +63,10 @@ services:
         condition: service_completed_successfully
       erpnext-db:
         condition: service_healthy
+      erpnext-redis-cache:
+        condition: service_started
+      erpnext-redis-queue:
+        condition: service_started
     entrypoint: ["bash", "-c"]
     command:
       - >
@@ -81,6 +87,12 @@ services:
     depends_on:
       erpnext-configurator:
         condition: service_completed_successfully
+      erpnext-db:
+        condition: service_healthy
+      erpnext-redis-cache:
+        condition: service_started
+      erpnext-redis-queue:
+        condition: service_started
     restart: unless-stopped
 
   erpnext-worker:
@@ -89,6 +101,10 @@ services:
     depends_on:
       erpnext-configurator:
         condition: service_completed_successfully
+      erpnext-redis-cache:
+        condition: service_started
+      erpnext-redis-queue:
+        condition: service_started
     restart: unless-stopped
 
   erpnext-websocket:
@@ -97,6 +113,10 @@ services:
     depends_on:
       erpnext-configurator:
         condition: service_completed_successfully
+      erpnext-redis-cache:
+        condition: service_started
+      erpnext-redis-queue:
+        condition: service_started
     restart: unless-stopped
 
   erpnext-frontend:
