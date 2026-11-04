@@ -25,8 +25,9 @@ os.environ.update(
         "JWT_SECRET": "test-secret-that-is-long-enough-0123456789",
         "LLM_PROVIDER": "none",
         "EXTRACTOR": "pdf_text",
-        "ERP_BASE_URL": "http://erp.test",
-        "ERP_API_KEY": "dev-erp-key",
+        "ERP_BASE_URL": "http://erpnext.test",
+        "ERP_API_KEY": "test-key",
+        "ERP_API_SECRET": "test-secret",
         "WORKER_BACKOFF_BASE_SECONDS": "0",
         "DEMO_MODE": "false",
         "LOG_LEVEL": "WARNING",
@@ -49,12 +50,12 @@ from app.models import User, UserRole  # noqa: E402
 from app.runtime import get_document_store  # noqa: E402
 from app.security import hash_password  # noqa: E402
 from app.services.anomaly import AnomalyModel, fit, synthetic_dataset  # noqa: E402
-from app.services.erp import ErpClient  # noqa: E402
+from app.services.erpnext import ErpNextClient  # noqa: E402
 from app.services.extraction import build_extractor  # noqa: E402
 from app.services.pipeline import PipelineServices  # noqa: E402
 from app.services.vendors import sync_vendors  # noqa: E402
 from app.worker import Worker  # noqa: E402
-from tests.fakes import FakeErp  # noqa: E402
+from tests.fakes import API_KEY, API_SECRET, FakeErpNext  # noqa: E402
 
 PASSWORD = "correct-horse-battery"
 BUYER = Party(
@@ -103,17 +104,24 @@ def anomaly_model() -> AnomalyModel:
 
 
 @pytest.fixture
-def erp() -> FakeErp:
-    return FakeErp()
+def erp() -> FakeErpNext:
+    return FakeErpNext()
 
 
 @pytest.fixture
-def services(settings: Settings, erp: FakeErp, anomaly_model: AnomalyModel) -> PipelineServices:
+def services(settings: Settings, erp: FakeErpNext, anomaly_model: AnomalyModel) -> PipelineServices:
     return PipelineServices(
         settings=settings,
         store=get_document_store(),
         extractor=build_extractor(settings, None),
-        erp=ErpClient(settings.erp_base_url, "dev-erp-key", transport=erp.transport, backoff_seconds=0),
+        erp=ErpNextClient(
+            settings.erp_base_url,
+            API_KEY,
+            API_SECRET,
+            tax_account=settings.erpnext_tax_account,
+            transport=erp.transport,
+            backoff_seconds=0,
+        ),
         anomaly_model=anomaly_model,
     )
 

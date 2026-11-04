@@ -28,7 +28,7 @@ from app.observability import PIPELINE_DURATION, PIPELINE_OUTCOMES, get_logger
 from app.policylang import Policy
 from app.services import jobs
 from app.services.anomaly import AnomalyModel, HistoricalInvoice, build_features, explain
-from app.services.erp import Erp, ErpRejectedError
+from app.services.erp import Erp, ErpRejectedError, InvoiceLine, SupplierInvoice
 from app.services.extraction import ExtractionError, ExtractionResult, InvoiceExtractor
 from app.services.invoices import invoice_number_key, record_event, transition
 from app.services.policy import check_inputs, custom_checks, evaluate_policy, invoice_inputs, load_policy
@@ -268,24 +268,20 @@ def process_invoice(session: Session, services: PipelineServices, invoice_id: uu
 # --- ERP posting ---------------------------------------------------------------------------------
 
 
-def _posting_payload(invoice: Invoice, supplier_id: str) -> dict[str, Any]:
-    return {
-        "SupplierInvoiceIDByInvcgParty": invoice.invoice_number,
-        "Supplier": supplier_id,
-        "PurchaseOrder": invoice.po_number,
-        "DocumentDate": invoice.invoice_date.isoformat() if invoice.invoice_date else None,
-        "InvoiceGrossAmount": str(invoice.total_amount or Decimal("0")),
-        "DocumentCurrency": invoice.currency,
-        "Items": [
-            {
-                "PurchaseOrderItem": li.po_item,
-                "Quantity": format(li.quantity.normalize(), "f"),
-                "Amount": str(li.amount),
-            }
+def _supplier_invoice(invoice: Invoice, supplier_id: str) -> SupplierInvoice:
+    return SupplierInvoice(
+        supplier_id=supplier_id,
+        invoice_number=invoice.invoice_number,
+        po_number=invoice.po_number,
+        invoice_date=invoice.invoice_date,
+        currency=invoice.currency,
+        gross_amount=invoice.total_amount or Decimal("0"),
+        lines=tuple(
+            InvoiceLine(po_item=li.po_item, quantity=li.quantity, amount=li.amount)
             for li in invoice.line_items
             if li.po_item
-        ],
-    }
+        ),
+    )
 
 
 def post_invoice(session: Session, services: PipelineServices, invoice_id: uuid.UUID) -> None:
@@ -298,7 +294,7 @@ def post_invoice(session: Session, services: PipelineServices, invoice_id: uuid.
     if invoice.vendor is None:
         raise PermanentJobError("approved invoice has no vendor")
     try:
-        result = services.erp.post_supplier_invoice(str(invoice.id), _posting_payload(invoice, invoice.vendor.erp_id))
+        result = services.erp.post_supplier_invoice(str(invoice.id), _supplier_invoice(invoice, invoice.vendor.erp_id))
     except ErpRejectedError as exc:
         raise PermanentJobError(exc.detail) from exc
     invoice.erp_document_number = result.document_number

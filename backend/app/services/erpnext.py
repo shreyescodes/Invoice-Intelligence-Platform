@@ -24,7 +24,16 @@ import httpx
 
 from app.config import Settings
 from app.observability import get_logger
-from app.services.erp import ErpRejectedError, HttpErp, PostingResult, PurchaseOrder, PurchaseOrderItem, Supplier
+from app.services.erp import (
+    Company,
+    ErpRejectedError,
+    HttpErp,
+    PostingResult,
+    PurchaseOrder,
+    PurchaseOrderItem,
+    Supplier,
+    SupplierInvoice,
+)
 
 log = get_logger(__name__)
 
@@ -58,8 +67,6 @@ class ErpNextClient(HttpErp):
 
     @classmethod
     def from_settings(cls, settings: Settings) -> ErpNextClient:
-        if settings.erp_api_secret is None or not settings.erpnext_tax_account:
-            raise ValueError("ERP_PROVIDER=erpnext needs ERP_API_SECRET and ERPNEXT_TAX_ACCOUNT")
         return cls(
             settings.erp_base_url,
             settings.erp_api_key.get_secret_value(),
@@ -135,13 +142,12 @@ class ErpNextClient(HttpErp):
             raise ErpRejectedError(404, f"Company {name} not found")
         return doc
 
-    def get_company(self) -> dict[str, Any]:
-        return {
-            "CompanyName": self.company["company_name"],
-            "Address": [],
-            "TaxNumber": self.company.get("tax_id"),
-            "Currency": self.company["default_currency"],
-        }
+    def get_company(self) -> Company:
+        return Company(
+            name=self.company["company_name"],
+            tax_id=self.company.get("tax_id") or None,
+            currency=self.company["default_currency"],
+        )
 
     def _credit_days(self, template: str | None) -> int:
         if not template:
@@ -238,19 +244,19 @@ class ErpNextClient(HttpErp):
         )
         return PostingResult(document_number=name, fiscal_year=years[0]["name"] if years else posting_date[:4])
 
-    def _purchase_invoice(self, marker: str, payload: dict[str, Any]) -> dict[str, Any]:
-        po_number = payload.get("PurchaseOrder")
+    def _purchase_invoice(self, marker: str, invoice: SupplierInvoice) -> dict[str, Any]:
+        po_number = invoice.po_number
         po = self._submitted_po(po_number) if po_number else None
         if po is None:
             raise ErpRejectedError(422, f"{po_number!r} is not a submitted purchase order")
         rows = {row["name"]: row for row in po["items"]}
         items: list[dict[str, Any]] = []
         net = Decimal(0)
-        for line in payload["Items"]:
-            row = rows.get(line["PurchaseOrderItem"])
+        for line in invoice.lines:
+            row = rows.get(line.po_item)
             if row is None:
-                raise ErpRejectedError(422, f"purchase order {po_number} has no item {line['PurchaseOrderItem']}")
-            quantity, amount = Decimal(line["Quantity"]), Decimal(line["Amount"])
+                raise ErpRejectedError(422, f"purchase order {po_number} has no item {line.po_item}")
+            quantity, amount = line.quantity, line.amount
             net += amount
             items.append(
                 {
@@ -263,7 +269,7 @@ class ErpNextClient(HttpErp):
                     "po_detail": row["name"],
                 }
             )
-        tax = Decimal(payload["InvoiceGrossAmount"]) - net
+        tax = invoice.gross_amount - net
         if tax < 0:
             raise ErpRejectedError(422, f"invoice total is {abs(tax)} below the sum of its lines")
         taxes = [
@@ -277,11 +283,11 @@ class ErpNextClient(HttpErp):
             }
         ]
         return {
-            "supplier": payload["Supplier"],
+            "supplier": invoice.supplier_id,
             "company": po["company"],
-            "bill_no": payload.get("SupplierInvoiceIDByInvcgParty"),
-            "bill_date": payload.get("DocumentDate"),
-            "currency": payload.get("DocumentCurrency") or po["currency"],
+            "bill_no": invoice.invoice_number,
+            "bill_date": invoice.invoice_date.isoformat() if invoice.invoice_date else None,
+            "currency": invoice.currency or po["currency"],
             "conversion_rate": po.get("conversion_rate") or 1,
             "items": items,
             "taxes": taxes if tax > 0 else [],
@@ -290,7 +296,7 @@ class ErpNextClient(HttpErp):
             "docstatus": 1,
         }
 
-    def post_supplier_invoice(self, idempotency_key: str, payload: dict[str, Any]) -> PostingResult:
+    def post_supplier_invoice(self, idempotency_key: str, invoice: SupplierInvoice) -> PostingResult:
         """Looks for an invoice already posted under the key first, so a retry cannot double-book.
         The job queue runs one posting per invoice at a time, which keeps the check-then-insert safe."""
         marker = f"iip:{idempotency_key}"
@@ -304,17 +310,17 @@ class ErpNextClient(HttpErp):
         if existing:
             log.info("erp_invoice_already_posted", document=existing[0]["name"], idempotency_key=idempotency_key)
             return self._posting_result(existing[0]["name"], existing[0]["posting_date"])
-        body = self._purchase_invoice(marker, payload)
+        body = self._purchase_invoice(marker, invoice)
         response = self._call(
             "post_supplier_invoice", lambda: self._http.post(self._path("Purchase Invoice"), json=body)
         )
         created = self._json(response)["data"]
-        if abs(_dec(created.get("grand_total")) - Decimal(payload["InvoiceGrossAmount"])) > Decimal("0.01"):
+        if abs(_dec(created.get("grand_total")) - invoice.gross_amount) > Decimal("0.01"):
             log.warning(
                 "erp_invoice_total_differs",
                 document=created["name"],
                 erp_total=str(created.get("grand_total")),
-                invoice_total=payload["InvoiceGrossAmount"],
+                invoice_total=str(invoice.gross_amount),
             )
         log.info("erp_invoice_posted", document=created["name"], idempotency_key=idempotency_key)
         return self._posting_result(created["name"], created["posting_date"])

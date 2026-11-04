@@ -15,12 +15,12 @@
 apps reference them:
 
 - **Container Apps** environment (Consumption workload profile) with `web` (public ingress), `api`
-  (internal ingress, HTTP-concurrency autoscaling), `worker` (no ingress) and, unless you supply
-  `erpBaseUrl`, the mock ERP (internal ingress)
+  (internal ingress, HTTP-concurrency autoscaling) and `worker` (no ingress), connected to your ERPNext
+  site
 - **Container Apps job** `migrate`, triggered by the deploy workflow before traffic shifts
 - **PostgreSQL Flexible Server** 16 (Burstable B1ms, 14-day backups, TLS required)
 - **Storage account** with versioning and soft delete, shared-key access disabled
-- **Key Vault** (RBAC, purge protection) holding the database URL, JWT secret and ERP key
+- **Key Vault** (RBAC, purge protection) holding the database URL, JWT secret and ERPNext API key and secret
 - **User-assigned managed identity** with `AcrPull`, `Key Vault Secrets User` and
   `Storage Blob Data Contributor`; no passwords or keys are stored in app settings
 - **Log Analytics** workspace receiving container stdout (the JSON logs)
@@ -32,8 +32,11 @@ apps reference them:
    `User Access Administrator` (needed to create the role assignments) on the resource group.
 2. In the repository, create a `production` environment with required reviewers, and add the secrets
    `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`,
-   `POSTGRES_ADMIN_PASSWORD` and `JWT_SECRET` (`openssl rand -base64 48`).
-3. Run **Actions → Deploy to Azure**. The workflow deploys the registry, builds and pushes the three
+   `POSTGRES_ADMIN_PASSWORD` and `JWT_SECRET` (`openssl rand -base64 48`), plus your ERPNext site:
+   `ERPNEXT_URL`, `ERPNEXT_API_KEY` and `ERPNEXT_API_SECRET` (an integration user with the Purchase
+   User, Accounts User and Stock User roles; see `iip erpnext-setup` for what it needs) and
+   `ERPNEXT_TAX_ACCOUNT`.
+3. Run **Actions → Deploy to Azure**. The workflow deploys the registry, builds and pushes the two
    images tagged with the commit SHA, deploys `main.bicep`, runs the migration job and smoke-tests
    `/api/v1/meta` through the public endpoint.
 
@@ -113,7 +116,8 @@ are returned to the queue by any live worker, and handlers are idempotent.
   users sign in again.
 - **Database password:** rotate on the server, update `database-url` in Key Vault, restart the API and
   worker.
-- **ERP key:** update `erp-api-key`; the worker picks it up on restart.
+- **ERPNext credentials:** generate new keys for the integration user in ERPNext, update `erp-api-key`
+  and `erp-api-secret`, and restart the API and worker.
 
 ### Backups and restore
 

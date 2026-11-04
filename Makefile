@@ -1,10 +1,10 @@
 .DEFAULT_GOAL := help
-.PHONY: help up up-all down reset logs test lint typecheck check e2e screenshots openapi
+.PHONY: help up up-all down reset logs erpnext-setup test lint typecheck check e2e screenshots openapi
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-14s %s\n", $$1, $$2}'
 
-up: ## Build and start the stack on http://localhost:8080
+up: ## Build and start the stack (app on :8080, ERPNext on :8180; the first start takes 5-10 minutes)
 	docker compose up --build --detach --wait
 
 up-all: ## Stack plus Prometheus and Grafana
@@ -13,20 +13,21 @@ up-all: ## Stack plus Prometheus and Grafana
 down: ## Stop the stack
 	docker compose --profile observability --profile llm down
 
-reset: ## Stop the stack and delete its data (database, documents, metrics)
+reset: ## Stop the stack and delete its data (database, documents, metrics, the ERPNext site)
 	docker compose --profile observability --profile llm down --volumes
 
 logs: ## Follow API and worker logs
 	docker compose logs --follow api worker
 
-test: ## Run backend, ERP mock and frontend unit tests
+erpnext-setup: ## Re-run the ERPNext demo setup (safe to repeat)
+	docker compose run --rm erpnext-setup
+
+test: ## Run backend and frontend unit tests
 	cd backend && uv run pytest
-	cd erp-mock && uv run pytest -q
 	cd frontend && npm test
 
 lint: ## Lint everything
 	cd backend && uv run ruff check . && uv run ruff format --check .
-	cd erp-mock && uv run ruff check .
 	cd frontend && npm run lint
 
 typecheck: ## Type-check backend and frontend

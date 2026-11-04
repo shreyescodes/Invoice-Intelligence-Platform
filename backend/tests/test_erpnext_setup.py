@@ -7,7 +7,6 @@ import json
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -29,18 +28,12 @@ TODAY = date(2026, 11, 4)
 DATA = json.loads(DATA_FILE.read_text(encoding="utf-8"))
 
 
-def test_demo_data_matches_the_erp_mock() -> None:
-    """Both ERPs serve the same demo company, so `iip seed` works the same against either."""
-    mock_seed = Path(__file__).resolve().parents[2] / "erp-mock" / "erp_mock" / "seed.json"
-    assert json.loads(mock_seed.read_text(encoding="utf-8")) == DATA
-
-
 def test_orders_are_dated_relative_to_today() -> None:
     orders = plan_orders(DATA, TODAY)
     assert [po.number for po in orders] == [f"45000121{n:02d}" for n in range(1, 11)]
     assert max(po.order_date for po in orders) == TODAY - timedelta(days=14)
     by_number = {po.number: po for po in orders}
-    # The mock's spacing is kept: 4500012101 was ordered 28 days before 4500012110.
+    # The demo data's spacing is kept: 4500012101 was ordered 28 days before 4500012110.
     assert (by_number["4500012110"].order_date - by_number["4500012101"].order_date).days == 28
     assert all(po.order_date < po.receipt_date < TODAY for po in orders)
 
@@ -66,7 +59,7 @@ def test_receipts_never_land_in_the_future() -> None:
         (["A098", "A099", "A100"], ("A", 3, 97)),
     ],
 )
-def test_naming_rules_reproduce_the_mock_numbers(numbers: list[str], rule: tuple[str, int, int]) -> None:
+def test_naming_rules_reproduce_the_demo_numbers(numbers: list[str], rule: tuple[str, int, int]) -> None:
     assert naming_rule(numbers) == rule
 
 
@@ -88,11 +81,12 @@ def test_indian_fiscal_years(day: date, start: date) -> None:
     assert fiscal_year(day) == (start, date(start.year + 1, 3, 31))
 
 
-# --- The whole run against a stand-in ERPNext ------------------------------------------------------------
+# --- The whole run against a blank ERPNext site ------------------------------------------------------------
 
 
-class FakeErpNext:
-    """Just enough of Frappe's REST API and naming behaviour for the setup to run end to end."""
+class BlankSite:
+    """A freshly created ERPNext site: just enough of Frappe's REST API and naming behaviour for the
+    setup to run end to end."""
 
     def __init__(self) -> None:
         self.admin_password = "admin"
@@ -181,7 +175,7 @@ class FakeErpNext:
         raise AssertionError(f"unexpected {request.method} {url.path}")
 
 
-def run(fake: FakeErpNext) -> Any:
+def run(fake: BlankSite) -> Any:
     return setup(
         "http://erpnext.test",
         "admin",
@@ -193,14 +187,14 @@ def run(fake: FakeErpNext) -> Any:
     )
 
 
-def test_setup_books_the_demo_company_like_the_mock() -> None:
-    fake = FakeErpNext()
+def test_setup_books_the_demo_company() -> None:
+    fake = BlankSite()
     result = run(fake)
 
     assert (result.company, result.suppliers, result.purchase_orders) == ("Acme Manufacturing India Pvt Ltd", 8, 10)
     assert result.tax_account == "Input GST - AMI"
     assert fake.docs["Company"][result.company]["tax_id"] == "29AAACA4821K1Z6"
-    assert sorted(fake.docs["Supplier"]) == [s["Supplier"] for s in DATA["suppliers"]]
+    assert sorted(fake.docs["Supplier"]) == [s["number"] for s in DATA["suppliers"]]
     kaveri = fake.docs["Supplier"]["100010"]
     assert (kaveri["supplier_name"], kaveri["tax_id"], kaveri["payment_terms"]) == (
         "Kaveri Industrial Components Ltd",
@@ -216,7 +210,7 @@ def test_setup_books_the_demo_company_like_the_mock() -> None:
 
 
 def test_goods_receipts_point_at_their_purchase_order_lines() -> None:
-    fake = FakeErpNext()
+    fake = BlankSite()
     run(fake)
     receipts = {doc["items"][0]["purchase_order"]: doc for doc in fake.docs["Purchase Receipt"].values()}
     assert len(receipts) == 10
@@ -228,7 +222,7 @@ def test_goods_receipts_point_at_their_purchase_order_lines() -> None:
 
 
 def test_running_setup_again_changes_nothing() -> None:
-    fake = FakeErpNext()
+    fake = BlankSite()
     run(fake)
     created = len(fake.inserts)
     run(fake)
@@ -237,11 +231,11 @@ def test_running_setup_again_changes_nothing() -> None:
 
 def test_wrong_admin_password_is_reported() -> None:
     with pytest.raises(SetupError, match="401"):
-        setup("http://erpnext.test", "wrong", "k", "s", today=TODAY, transport=FakeErpNext().transport(), log=print)
+        setup("http://erpnext.test", "wrong", "k", "s", today=TODAY, transport=BlankSite().transport(), log=print)
 
 
 def test_unexpected_numbering_is_reported() -> None:
-    fake = FakeErpNext()
+    fake = BlankSite()
     # Someone already numbers suppliers differently on this site.
     fake.docs["Document Naming Rule"]["rule"] = {
         "name": "rule",

@@ -13,7 +13,7 @@ from app.demo.invoice_pdf import Line, Party
 from app.models import Job, JobStatus
 from app.worker import Worker
 from tests.conftest import kaveri_invoice
-from tests.fakes import FakeErp
+from tests.fakes import FakeErpNext
 
 
 def upload(client: TestClient, headers: dict[str, str], pdf: bytes, name: str = "invoice.pdf") -> str:
@@ -32,7 +32,7 @@ def failed_checks(invoice: dict) -> set[str]:  # type: ignore[type-arg]
     return {c["code"] for c in invoice["checks"] if c["status"] == "fail"}
 
 
-def test_clean_invoice_is_auto_approved_and_posted(client, auth, vendors, worker: Worker, erp: FakeErp) -> None:
+def test_clean_invoice_is_auto_approved_and_posted(client, auth, vendors, worker: Worker, erp: FakeErpNext) -> None:
     invoice_id = upload(client, auth["clerk"], kaveri_invoice())
     assert worker.drain() == 2  # process, then post
 
@@ -41,8 +41,12 @@ def test_clean_invoice_is_auto_approved_and_posted(client, auth, vendors, worker
     assert invoice["auto_approved"] is True
     assert invoice["vendor"]["erp_id"] == "100010"
     assert invoice["total_amount"] == "96170.00"
-    assert invoice["erp_document_number"] == erp.posted_invoices()[0]["SupplierInvoice"]
-    assert [li["po_item"] for li in invoice["line_items"]] == ["10", "20"]
+    [posted] = erp.submitted()
+    assert invoice["erp_document_number"] == posted["name"]
+    assert posted["bill_no"] == "KIC/26-27/0412"
+    assert [li["po_item"] for li in invoice["line_items"]] == [
+        row["name"] for row in erp.purchase_orders["4500012101"]["items"]
+    ]
     assert {c["status"] for c in invoice["checks"]} == {"pass"}
     assert [e["action"] for e in invoice["events"]] == [
         "uploaded",
@@ -50,7 +54,7 @@ def test_clean_invoice_is_auto_approved_and_posted(client, auth, vendors, worker
         "auto_approved",
         "posted_to_erp",
     ]
-    assert erp.store.purchase_orders["4500012101"]["Items"][0]["InvoicedQuantity"] == "40"
+    assert erp.invoiced("4500012101", 0) == 40
 
 
 def test_price_variance_goes_to_review_and_can_be_approved(client, auth, vendors, worker, erp) -> None:
@@ -77,7 +81,7 @@ def test_price_variance_goes_to_review_and_can_be_approved(client, auth, vendors
 
 
 def test_short_goods_receipt(client, auth, vendors, worker, erp) -> None:
-    erp.store.purchase_orders["4500012101"]["Items"][0]["ReceivedQuantity"] = "30"
+    erp.po_line("4500012101", 0)["received_qty"] = 30.0
     invoice_id = upload(client, auth["clerk"], kaveri_invoice())
     worker.drain()
     invoice = detail(client, auth["clerk"], invoice_id)
@@ -88,8 +92,7 @@ def test_short_goods_receipt(client, auth, vendors, worker, erp) -> None:
 def test_duplicate_invoice_number_is_caught(client, auth, vendors, worker, erp) -> None:
     upload(client, auth["clerk"], kaveri_invoice())
     worker.drain()
-    erp.store.purchase_orders["4500012101"]["Items"][0]["InvoicedQuantity"] = "0"
-    erp.store.purchase_orders["4500012101"]["Items"][1]["InvoicedQuantity"] = "0"
+    erp.cancel_invoices()  # free up the goods, so only the duplicate check can stop the second one
     second = upload(client, auth["clerk"], kaveri_invoice(number="KIC-26-27-0412", style="modern"))
     worker.drain()
     assert "DUPLICATE" in failed_checks(detail(client, auth["clerk"], second))
@@ -138,8 +141,8 @@ def test_erp_rejection_at_posting_fails_without_retrying(client, auth, vendors, 
     lines = [Line("Hydraulic hose assembly 3/4 in", Decimal(40), Decimal("1595.00"), "4009")]
     invoice_id = upload(client, auth["clerk"], kaveri_invoice(lines=lines))
     worker.drain()
-    # Someone else invoices the goods first, so the ERP refuses our posting.
-    erp.store.purchase_orders["4500012101"]["Items"][0]["InvoicedQuantity"] = "40"
+    # Someone else invoices the goods first, so ERPNext refuses our posting as over-billing.
+    erp.bill_elsewhere("4500012101", 0, 40)
     client.post(f"/api/v1/invoices/{invoice_id}/approve", json={}, headers=auth["approver"])
     worker.drain()
 
@@ -160,9 +163,8 @@ def test_unreadable_document_fails_permanently(client, auth, vendors, worker) ->
 
 
 def test_amount_anomaly_is_flagged_against_vendor_history(client, auth, vendors, worker, erp) -> None:
-    po = erp.store.purchase_orders["4500012109"]
-    for item in po["Items"]:
-        item["ReceivedQuantity"] = "100000"
+    for row in erp.purchase_orders["4500012109"]["items"]:
+        row["qty"] = row["received_qty"] = 100000.0
     normal = [
         Line("Deep groove ball bearing 6205-2RS", Decimal(q), Decimal("185.00"), "8482")
         for q in (180, 200, 220, 190, 210, 205)

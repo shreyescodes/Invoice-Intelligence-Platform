@@ -11,6 +11,7 @@ from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _INSECURE_DEFAULT_SECRET = "dev-only-insecure-secret-change-me-0123456789"  # noqa: S105
+_LOCAL_ERP_SECRET = "iip-local-api-secret-change-me"  # noqa: S105 - the bundled local ERPNext only
 
 
 class Settings(BaseSettings):
@@ -63,15 +64,14 @@ class Settings(BaseSettings):
     azure_openai_api_version: str = "2024-10-21"
     llm_timeout_seconds: float = 30.0
 
-    # --- ERP ----------------------------------------------------------------------
-    # sap_mock: the SAP S/4HANA-shaped API of erp-mock. erpnext: a real ERPNext (v15/v16) site, where
-    # ERP_API_KEY / ERP_API_SECRET are an API user's token pair.
-    erp_provider: Literal["sap_mock", "erpnext"] = "sap_mock"
-    erp_base_url: str = "http://localhost:8100"
-    erp_api_key: SecretStr = SecretStr("dev-erp-key")
-    erp_api_secret: SecretStr | None = None
+    # --- ERP (ERPNext v15/v16) ------------------------------------------------------
+    # The defaults match the bundled local ERPNext (deploy/erpnext) once `iip erpnext-setup` has run.
+    # ERP_API_KEY / ERP_API_SECRET are the token pair of the platform's ERPNext integration user.
+    erp_base_url: str = "http://localhost:8180"
+    erp_api_key: SecretStr = SecretStr("iip-local-api-key")
+    erp_api_secret: SecretStr = SecretStr(_LOCAL_ERP_SECRET)
     erpnext_company: str | None = None  # defaults to the site's only company
-    erpnext_tax_account: str | None = None  # account head for the invoice's tax, e.g. "Input GST - AMI"
+    erpnext_tax_account: str = "Input GST - AMI"  # account head the invoice's tax is booked to
     erp_timeout_seconds: float = 10.0
     vendor_sync_interval_seconds: int = 600
 
@@ -119,10 +119,10 @@ class Settings(BaseSettings):
                 raise ValueError("JWT_SECRET must be set to a strong random value in production")
             if self.demo_mode:
                 raise ValueError("DEMO_MODE must be disabled in production")
+            if self.erp_api_secret.get_secret_value() == _LOCAL_ERP_SECRET:
+                raise ValueError("ERP_API_SECRET must be set to the ERPNext integration user's secret in production")
         if len(self.jwt_secret.get_secret_value()) < 32:
             raise ValueError("JWT_SECRET must be at least 32 characters")
-        if self.erp_provider == "erpnext" and (self.erp_api_secret is None or not self.erpnext_tax_account):
-            raise ValueError("ERP_PROVIDER=erpnext needs ERP_API_SECRET and ERPNEXT_TAX_ACCOUNT")
         return self
 
 

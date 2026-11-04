@@ -13,7 +13,7 @@ This document covers how the platform is put together and why. For running and d
 | `migrate` | `iip migrate` | Alembic migrations, run once per release before new code starts. |
 | PostgreSQL | 16 | System of record: invoices, line items, check results, audit trail, users, vendors, job queue, reporting views. |
 | Document store | local disk or Azure Blob | Original documents and cached page previews, keyed by generated ids. |
-| ERP | ERPNext, or the SAP S/4HANA-shaped mock | Supplier master, purchase orders with goods receipts, supplier-invoice posting. Chosen by `ERP_PROVIDER`; both sit behind the `Erp` protocol. |
+| ERP | ERPNext v15/v16 | Supplier master, purchase orders with goods receipts, supplier-invoice posting, over Frappe's REST API. The pipeline talks to it through the `Erp` protocol. |
 
 The API and the worker are the same Python package (`backend/app`). Request handlers only do quick,
 transactional work; anything slow or external (parsing PDFs, calling the ERP, scoring) happens in the

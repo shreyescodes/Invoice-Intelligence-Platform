@@ -92,28 +92,6 @@ jobs:
       - name: Score 115 public invoices (fails if held-out accuracy regresses)
         run: uv run python -m benchmarks.realworld.run --fail-under 0.40 | tee -a "$GITHUB_STEP_SUMMARY"
 
-  erp-mock:
-    name: ERP mock
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: erp-mock
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: "0.13.6"
-          enable-cache: true
-      - run: uv sync --frozen --python 3.12
-      - run: uv run ruff check . && uv run ruff format --check .
-      - name: Test (fails below the coverage floor in pyproject.toml)
-        run: uv run pytest -q --cov --cov-report=term
-      - name: Coverage summary
-        if: always()
-        run: |
-          echo "### ERP mock coverage" >> "$GITHUB_STEP_SUMMARY"
-          uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY" || true
-
   erpnext:
     name: ERPNext integration
     runs-on: ubuntu-latest
@@ -195,7 +173,7 @@ jobs:
     name: End-to-end (docker compose, with ERPNext)
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    needs: [backend, erp-mock, frontend]
+    needs: [backend, frontend]
     steps:
       - uses: actions/checkout@v4
       - name: Start the stack (builds the ERPNext site and loads the demo company into it)
@@ -236,9 +214,10 @@ jobs:
           twice=$(echo "$invoices" | jq '[.data[] | "\(.supplier)/\(.bill_no)"] | group_by(.) | map(select(length > 1)) | length')
           echo "Posted by the platform: $expected. Submitted Purchase Invoices in ERPNext: $posted. Booked twice: $twice."
           test "$failed" = "0"
-          test "$posted" -ge 4
           test "$posted" = "$expected"
           test "$twice" = "0"
+          # The demo's four clean invoices go straight through; every other scenario must stop for review.
+          test "$posted" = "4"
       - uses: actions/setup-node@v4
         with:
           node-version: 22

@@ -19,7 +19,6 @@ x-backend: &backend
     DATABASE_URL: postgresql+psycopg://iip:${POSTGRES_PASSWORD:-iip}@postgres:5432/iip
     # NL analytics runs as a role that can only SELECT from the analytics_* views.
     ANALYTICS_DATABASE_URL: postgresql+psycopg://iip_readonly:${READONLY_PASSWORD:-readonly}@postgres:5432/iip
-    ERP_PROVIDER: erpnext
     ERP_BASE_URL: ${ERP_BASE_URL:-http://erpnext-frontend:8080}
     # The platform's ERPNext API key and secret; `iip erpnext-setup` gives them to its integration user.
     ERP_API_KEY: ${ERP_API_KEY:-iip-local-api-key}

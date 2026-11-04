@@ -1,0 +1,359 @@
+{
+  "company": {
+    "name": "Acme Manufacturing India Pvt Ltd",
+    "tax_id": "29AAACA4821K1Z6",
+    "address": [
+      "Plot 18, KIADB Industrial Area",
+      "Doddaballapur, Bengaluru 561203",
+      "Karnataka, India"
+    ]
+  },
+  "suppliers": [
+    {
+      "number": "100010",
+      "name": "Kaveri Industrial Components Ltd",
+      "tax_id": "29AABCK4321P1Z9",
+      "street": "No. 42, 3rd Phase, Peenya Industrial Area",
+      "city": "Bengaluru",
+      "postal_code": "560058",
+      "region": "Karnataka",
+      "payment_terms_days": 45,
+      "currency": "INR",
+      "bank_account": "HDFC Bank, A/c 50200012345671, IFSC HDFC0000523"
+    },
+    {
+      "number": "100011",
+      "name": "Bluepeak Cloud Services Pvt Ltd",
+      "tax_id": "29AAFCB5678K1Z2",
+      "street": "7th Floor, Prestige Tech Park, Outer Ring Road",
+      "city": "Bengaluru",
+      "postal_code": "560103",
+      "region": "Karnataka",
+      "payment_terms_days": 30,
+      "currency": "INR",
+      "bank_account": "ICICI Bank, A/c 002105031456, IFSC ICIC0000021"
+    },
+    {
+      "number": "100012",
+      "name": "Ganesh Freight & Logistics LLP",
+      "tax_id": "33AAKFG2345M1Z8",
+      "street": "14, GST Road, Guindy Industrial Estate",
+      "city": "Chennai",
+      "postal_code": "600032",
+      "region": "Tamil Nadu",
+      "payment_terms_days": 15,
+      "currency": "INR",
+      "bank_account": "Indian Bank, A/c 6123498701, IFSC IDIB000G014"
+    },
+    {
+      "number": "100013",
+      "name": "Meridian Facility Services Pvt Ltd",
+      "tax_id": "07AAHCM8765Q1Z3",
+      "street": "B-21, Okhla Industrial Area Phase II",
+      "city": "New Delhi",
+      "postal_code": "110020",
+      "region": "Delhi",
+      "payment_terms_days": 30,
+      "currency": "INR",
+      "bank_account": "Axis Bank, A/c 917020045612390, IFSC UTIB0000049"
+    },
+    {
+      "number": "100014",
+      "name": "Orbit Telecom Solutions Pvt Ltd",
+      "tax_id": "24AACCO9988R1Z1",
+      "street": "301, Shapath IV, SG Highway",
+      "city": "Ahmedabad",
+      "postal_code": "380015",
+      "region": "Gujarat",
+      "payment_terms_days": 30,
+      "currency": "INR",
+      "bank_account": "Kotak Mahindra Bank, A/c 4612789033, IFSC KKBK0002581"
+    },
+    {
+      "number": "100015",
+      "name": "Saffron Corporate Catering",
+      "tax_id": "27ABFPS7766H1Z4",
+      "street": "Unit 5, Hinjewadi Phase 1",
+      "city": "Pune",
+      "postal_code": "411057",
+      "region": "Maharashtra",
+      "payment_terms_days": 15,
+      "currency": "INR",
+      "bank_account": "State Bank of India, A/c 38812290017, IFSC SBIN0011234"
+    },
+    {
+      "number": "100016",
+      "name": "Vertex IT Hardware Pvt Ltd",
+      "tax_id": "36AADCV3344L1Z6",
+      "street": "Plot 9, HITEC City Road, Madhapur",
+      "city": "Hyderabad",
+      "postal_code": "500081",
+      "region": "Telangana",
+      "payment_terms_days": 30,
+      "currency": "INR",
+      "bank_account": "HDFC Bank, A/c 50200067812345, IFSC HDFC0001996"
+    },
+    {
+      "number": "100017",
+      "name": "Sharda Office Supplies",
+      "tax_id": "27AAQFS1209D1Z7",
+      "street": "22, Lamington Road, Grant Road East",
+      "city": "Mumbai",
+      "postal_code": "400007",
+      "region": "Maharashtra",
+      "payment_terms_days": 30,
+      "currency": "INR",
+      "bank_account": "Bank of Baroda, A/c 03420200001287, IFSC BARB0LAMING"
+    }
+  ],
+  "purchase_orders": [
+    {
+      "number": "4500012101",
+      "supplier": "100010",
+      "order_date": "2026-09-22",
+      "currency": "INR",
+      "lines": [
+        {
+          "line": "10",
+          "description": "Hydraulic hose assembly 3/4 in",
+          "quantity": "40",
+          "unit": "EA",
+          "price": "1450.00",
+          "received": "40"
+        },
+        {
+          "line": "20",
+          "description": "Inductive proximity sensor M18",
+          "quantity": "10",
+          "unit": "EA",
+          "price": "2350.00",
+          "received": "10"
+        }
+      ]
+    },
+    {
+      "number": "4500012102",
+      "supplier": "100011",
+      "order_date": "2026-10-01",
+      "currency": "INR",
+      "lines": [
+        {
+          "line": "10",
+          "description": "Managed Kubernetes cluster - Oct 2026",
+          "quantity": "1",
+          "unit": "MON",
+          "price": "48000.00",
+          "received": "1"
+        },
+        {
+          "line": "20",
+          "description": "Object storage 10 TB-month - Oct 2026",
+          "quantity": "1",
+          "unit": "MON",
+          "price": "9500.00",
+          "received": "1"
+        },
+        {
+          "line": "30",
+          "description": "Premium support plan - Oct 2026",
+          "quantity": "1",
+          "unit": "MON",
+          "price": "15000.00",
+          "received": "1"
+        }
+      ]
+    },
+    {
+      "number": "4500012103",
+      "supplier": "100017",
+      "order_date": "2026-10-06",
+      "currency": "INR",
+      "lines": [
+        {
+          "line": "10",
+          "description": "A4 copier paper 75 gsm (ream)",
+          "quantity": "100",
+          "unit": "RM",
+          "price": "285.00",
+          "received": "100"
+        },
+        {
+          "line": "20",
+          "description": "Toner cartridge HP 26A",
+          "quantity": "6",
+          "unit": "EA",
+          "price": "4350.00",
+          "received": "6"
+        },
+        {
+          "line": "30",
+          "description": "Whiteboard markers (box of 10)",
+          "quantity": "12",
+          "unit": "BOX",
+          "price": "420.00",
+          "received": "12"
+        }
+      ]
+    },
+    {
+      "number": "4500012104",
+      "supplier": "100016",
+      "order_date": "2026-10-03",
+      "currency": "INR",
+      "lines": [
+        {
+          "line": "10",
+          "description": "Laptop 14 in i7 / 16 GB / 512 GB SSD",
+          "quantity": "4",
+          "unit": "EA",
+          "price": "92500.00",
+          "received": "4"
+        },
+        {
+          "line": "20",
+          "description": "USB-C docking station",
+          "quantity": "4",
+          "unit": "EA",
+          "price": "11200.00",
+          "received": "4"
+        }
+      ]
+    },
+    {
+      "number": "4500012105",
+      "supplier": "100012",
+      "order_date": "2026-10-05",
+      "currency": "INR",
+      "lines": [
+        {
+          "line": "10",
+          "description": "FTL transport Chennai to Bengaluru (32 ft)",
+          "quantity": "6",
+          "unit": "TRP",
+          "price": "28000.00",
+          "received": "4"
+        },
+        {
+          "line": "20",
+          "description": "Loading and unloading charges",
+          "quantity": "6",
+          "unit": "TRP",
+          "price": "3500.00",
+          "received": "4"
+        }
+      ]
+    },
+    {
+      "number": "4500012106",
+      "supplier": "100013",
+      "order_date": "2026-10-01",
+      "currency": "INR",
+      "lines": [
+        {
+          "line": "10",
+          "description": "Housekeeping services - Oct 2026",
+          "quantity": "1",
+          "unit": "MON",
+          "price": "185000.00",
+          "received": "1"
+        }
+      ]
+    },
+    {
+      "number": "4500012107",
+      "supplier": "100014",
+      "order_date": "2026-10-08",
+      "currency": "INR",
+      "lines": [
+        {
+          "line": "10",
+          "description": "MPLS link 100 Mbps - Oct 2026",
+          "quantity": "1",
+          "unit": "MON",
+          "price": "36000.00",
+          "received": "1"
+        },
+        {
+          "line": "20",
+          "description": "SD-WAN appliance supply and installation",
+          "quantity": "1",
+          "unit": "EA",
+          "price": "375000.00",
+          "received": "1"
+        }
+      ]
+    },
+    {
+      "number": "4500012108",
+      "supplier": "100015",
+      "order_date": "2026-10-01",
+      "currency": "INR",
+      "lines": [
+        {
+          "line": "10",
+          "description": "Employee lunch (per plate)",
+          "quantity": "2100",
+          "unit": "EA",
+          "price": "145.00",
+          "received": "2100"
+        },
+        {
+          "line": "20",
+          "description": "Evening snacks (per serving)",
+          "quantity": "1800",
+          "unit": "EA",
+          "price": "60.00",
+          "received": "1800"
+        }
+      ]
+    },
+    {
+      "number": "4500012109",
+      "supplier": "100010",
+      "order_date": "2026-10-09",
+      "currency": "INR",
+      "lines": [
+        {
+          "line": "10",
+          "description": "Deep groove ball bearing 6205-2RS",
+          "quantity": "200",
+          "unit": "EA",
+          "price": "185.00",
+          "received": "200"
+        },
+        {
+          "line": "20",
+          "description": "Pneumatic cylinder 50 x 100 mm",
+          "quantity": "5",
+          "unit": "EA",
+          "price": "4200.00",
+          "received": "5"
+        }
+      ]
+    },
+    {
+      "number": "4500012110",
+      "supplier": "100017",
+      "order_date": "2026-10-20",
+      "currency": "INR",
+      "lines": [
+        {
+          "line": "10",
+          "description": "A4 copier paper 75 gsm (ream)",
+          "quantity": "60",
+          "unit": "RM",
+          "price": "285.00",
+          "received": "60"
+        },
+        {
+          "line": "20",
+          "description": "Whiteboard markers (box of 10)",
+          "quantity": "10",
+          "unit": "BOX",
+          "price": "420.00",
+          "received": "10"
+        }
+      ]
+    }
+  ]
+}

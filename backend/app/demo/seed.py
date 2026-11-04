@@ -37,7 +37,7 @@ from app.models import (
 from app.observability import get_logger
 from app.security import hash_password
 from app.services.anomaly import AnomalyModel, HistoricalInvoice, build_features, explain
-from app.services.erp import Erp, PurchaseOrder, Supplier
+from app.services.erp import Company, Erp, PurchaseOrder, Supplier
 from app.services.invoices import InvoiceService, invoice_number_key
 from app.services.storage import DocumentStore
 from app.services.vendors import sync_vendors
@@ -197,13 +197,8 @@ def supplier_party(supplier: Supplier) -> Party:
     return Party(supplier.name, [a for a in address if a.strip()], supplier.tax_id)
 
 
-def buyer_party(company: dict[str, object]) -> Party:
-    address = company.get("Address", [])
-    return Party(
-        str(company["CompanyName"]),
-        [str(a) for a in address] if isinstance(address, list) else [],
-        str(company.get("TaxNumber") or "") or None,
-    )
+def buyer_party(company: Company) -> Party:
+    return Party(company.name, list(company.address), company.tax_id)
 
 
 def ensure_users(session: Session) -> dict[str, User]:
@@ -477,22 +472,25 @@ class Scenario:
 def _po_lines(
     po: PurchaseOrder | None,
     *,
-    qty: dict[str, Decimal] | None = None,
-    price: dict[str, Decimal] | None = None,
+    qty: dict[int, Decimal] | None = None,
+    price: dict[int, Decimal] | None = None,
     hsn: str = "9983",
 ) -> list[Line]:
+    """Invoice lines for a purchase order: what was received and not yet invoiced, at the PO price.
+    `qty` and `price` override that for PO lines by position (1 = the first line), since ERPs give
+    lines their own identifiers."""
     assert po is not None
     qty, price = qty or {}, price or {}
     return [
         Line(
             item.description,
-            qty.get(item.item, item.received_quantity - item.invoiced_quantity),
-            price.get(item.item, item.net_price),
+            qty.get(position, item.received_quantity - item.invoiced_quantity),
+            price.get(position, item.net_price),
             hsn,
             item.unit,
         )
-        for item in po.items
-        if qty.get(item.item, Decimal(1)) > 0
+        for position, item in enumerate(po.items, start=1)
+        if qty.get(position, Decimal(1)) > 0
     ]
 
 
@@ -539,7 +537,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "4500012104",
         lambda r: "VIT-HYD-26-0318",
         8,
-        lambda po: _po_lines(po, price={"10": Decimal("103600.00")}, hsn="8471"),
+        lambda po: _po_lines(po, price={1: Decimal("103600.00")}, hsn="8471"),
         describe="laptops billed 12% above PO price",
     ),
     Scenario(
@@ -548,7 +546,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "4500012105",
         lambda r: "GFL/CHN/1187",
         5,
-        lambda po: _po_lines(po, qty={"10": Decimal(6), "20": Decimal(6)}, hsn="996511"),
+        lambda po: _po_lines(po, qty={1: Decimal(6), 2: Decimal(6)}, hsn="996511"),
         describe="bills 6 trips, only 4 received",
     ),
     Scenario(
@@ -557,7 +555,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "4500012108",
         lambda r: r.duplicate_numbers.get("100015", "SCC-1418"),
         3,
-        lambda po: _po_lines(po, qty={"10": Decimal(1050), "20": Decimal(850)}, hsn="996331"),
+        lambda po: _po_lines(po, qty={1: Decimal(1050), 2: Decimal(850)}, hsn="996331"),
         describe="re-uses an invoice number that was already paid",
     ),
     Scenario(

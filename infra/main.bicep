@@ -1,7 +1,7 @@
 // Invoice Intelligence Platform on Azure Container Apps.
 //
 //   web (nginx, public)  ->  api (internal)  ->  PostgreSQL Flexible Server
-//                            worker (no ingress, scales on demand)  -> Blob Storage, ERP
+//                            worker (no ingress, scales on demand)  -> Blob Storage, ERPNext
 //   migrate (Container Apps job, run by the deploy workflow)
 //
 // One user-assigned managed identity pulls images, reads Key Vault secrets and writes blobs, so no
@@ -25,11 +25,22 @@ param postgresAdminPassword string
 @minLength(32)
 param jwtSecret string
 
-@description('Base URL of the SAP S/4HANA (or compatible) API. Empty deploys the bundled mock ERP.')
-param erpBaseUrl string = ''
+@description('URL of the ERPNext site (v15 or v16) the platform reads master data from and posts invoices to.')
+param erpBaseUrl string
 
+@description('API key of the ERPNext integration user.')
 @secure()
-param erpApiKey string = newGuid()
+param erpApiKey string
+
+@description('API secret of the ERPNext integration user.')
+@secure()
+param erpApiSecret string
+
+@description('ERPNext account head that invoice tax is booked to, e.g. "Input GST - AMI".')
+param erpnextTaxAccount string
+
+@description('ERPNext company to post to. Leave empty when the site has a single company.')
+param erpnextCompany string = ''
 
 @description('Expose demo accounts on the login page. Only for showcase environments.')
 param demoMode bool = false
@@ -39,7 +50,6 @@ param azureOpenAiEndpoint string = ''
 param azureOpenAiDeployment string = 'gpt-4o-mini'
 
 var suffix = uniqueString(resourceGroup().id, environmentName)
-var deployMockErp = empty(erpBaseUrl)
 var tags = { application: 'invoice-intelligence', environment: environmentName }
 var postgresAdmin = 'iipadmin'
 
@@ -113,6 +123,12 @@ resource secretErpKey 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
   parent: vault
   name: 'erp-api-key'
   properties: { value: erpApiKey }
+}
+
+resource secretErpSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' = {
+  parent: vault
+  name: 'erp-api-secret'
+  properties: { value: erpApiSecret }
 }
 
 // --- Data -----------------------------------------------------------------------------------------
@@ -220,8 +236,8 @@ var vaultSecrets = [
   { name: 'database-url', keyVaultUrl: secretDatabaseUrl.properties.secretUri, identity: identity.id }
   { name: 'jwt-secret', keyVaultUrl: secretJwt.properties.secretUri, identity: identity.id }
   { name: 'erp-api-key', keyVaultUrl: secretErpKey.properties.secretUri, identity: identity.id }
+  { name: 'erp-api-secret', keyVaultUrl: secretErpSecret.properties.secretUri, identity: identity.id }
 ]
-var erpUrl = deployMockErp ? 'https://${erpMock!.properties.configuration.ingress.fqdn}' : erpBaseUrl
 var backendEnv = concat(
   [
     { name: 'ENVIRONMENT', value: demoMode ? 'development' : 'production' }
@@ -230,13 +246,16 @@ var backendEnv = concat(
     { name: 'DATABASE_URL', secretRef: 'database-url' }
     { name: 'JWT_SECRET', secretRef: 'jwt-secret' }
     { name: 'ERP_API_KEY', secretRef: 'erp-api-key' }
-    { name: 'ERP_BASE_URL', value: erpUrl }
+    { name: 'ERP_API_SECRET', secretRef: 'erp-api-secret' }
+    { name: 'ERP_BASE_URL', value: erpBaseUrl }
+    { name: 'ERPNEXT_TAX_ACCOUNT', value: erpnextTaxAccount }
     { name: 'STORAGE_BACKEND', value: 'azure_blob' }
     { name: 'AZURE_STORAGE_ACCOUNT_URL', value: storage.properties.primaryEndpoints.blob }
     { name: 'AZURE_STORAGE_CONTAINER', value: invoicesContainer.name }
     { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId } // selects the identity for DefaultAzureCredential
     { name: 'MODEL_DIR', value: '/tmp/models' }
   ],
+  empty(erpnextCompany) ? [] : [{ name: 'ERPNEXT_COMPANY', value: erpnextCompany }],
   empty(azureOpenAiEndpoint)
     ? []
     : [
@@ -248,34 +267,6 @@ var backendEnv = concat(
 var appIdentity = {
   type: 'UserAssigned'
   userAssignedIdentities: { '${identity.id}': {} }
-}
-
-resource erpMock 'Microsoft.App/containerApps@2024-03-01' = if (deployMockErp) {
-  name: 'ca-iip-erp-${environmentName}'
-  location: location
-  tags: tags
-  identity: appIdentity
-  dependsOn: [acrPull, vaultSecretsUser]
-  properties: {
-    environmentId: appEnvironment.id
-    workloadProfileName: 'Consumption'
-    configuration: {
-      ingress: { external: false, targetPort: 8100, transport: 'auto' }
-      registries: registries
-      secrets: vaultSecrets
-    }
-    template: {
-      containers: [
-        {
-          name: 'erp-mock'
-          image: '${image}/erp-mock:${imageTag}'
-          resources: { cpu: json('0.25'), memory: '0.5Gi' }
-          env: [{ name: 'ERP_API_KEY', secretRef: 'erp-api-key' }]
-        }
-      ]
-      scale: { minReplicas: 1, maxReplicas: 1 }
-    }
-  }
 }
 
 resource api 'Microsoft.App/containerApps@2024-03-01' = {

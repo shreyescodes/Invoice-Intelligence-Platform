@@ -168,8 +168,6 @@ def _erpnext_setup(args: argparse.Namespace) -> None:
     from app.demo.erpnext_setup import SetupError, setup
 
     settings = get_settings()
-    if settings.erp_api_secret is None:
-        sys.exit("Set ERP_API_KEY and ERP_API_SECRET: they become the platform's ERPNext API credentials.")
     try:
         result = setup(
             args.url or settings.erp_base_url,

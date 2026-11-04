@@ -51,7 +51,6 @@ jobs:
         include:
           - { name: backend, context: backend }
           - { name: web, context: frontend }
-          - { name: erp-mock, context: erp-mock }
     steps:
       - uses: actions/checkout@v4
       - uses: azure/login@v2
@@ -92,6 +91,10 @@ jobs:
             imageTag=${{ github.sha }}
             postgresAdminPassword=${{ secrets.POSTGRES_ADMIN_PASSWORD }}
             jwtSecret=${{ secrets.JWT_SECRET }}
+            erpBaseUrl=${{ secrets.ERPNEXT_URL }}
+            erpApiKey=${{ secrets.ERPNEXT_API_KEY }}
+            erpApiSecret=${{ secrets.ERPNEXT_API_SECRET }}
+            erpnextTaxAccount="${{ secrets.ERPNEXT_TAX_ACCOUNT }}"
           failOnStdErr: false
       - name: Run database migrations
         run: |

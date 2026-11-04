@@ -1,5 +1,5 @@
-"""ERP clients: the domain types the pipeline works with, a resilient HTTP base, and the client for the
-SAP S/4HANA-shaped API served by erp-mock. The ERPNext client lives in erpnext.py."""
+"""The ERP boundary: the domain types the pipeline works with, the `Erp` protocol, and a resilient HTTP
+base with timeouts, metrics and retries. The client for ERPNext, the platform's ERP, is in erpnext.py."""
 
 from __future__ import annotations
 
@@ -8,8 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import Any, Protocol
-from urllib.parse import quote
+from typing import Protocol
 
 import httpx
 
@@ -81,49 +80,43 @@ class PostingResult:
     fiscal_year: str
 
 
-def _supplier(raw: dict[str, Any]) -> Supplier:
-    return Supplier(
-        erp_id=str(raw["Supplier"]),
-        name=raw["SupplierName"],
-        tax_id=raw.get("TaxNumber") or None,
-        city=raw.get("City"),
-        currency=raw.get("Currency", "INR"),
-        payment_terms_days=int(raw.get("PaymentTermsDays", 30)),
-        street=raw.get("Street"),
-        postal_code=raw.get("PostalCode"),
-        region=raw.get("Region"),
-        bank_account=raw.get("BankAccount"),
-    )
+@dataclass(frozen=True, slots=True)
+class Company:
+    """The buying company: who the invoices are addressed to."""
+
+    name: str
+    tax_id: str | None
+    currency: str
+    address: tuple[str, ...] = ()
 
 
-def _purchase_order(raw: dict[str, Any]) -> PurchaseOrder:
-    return PurchaseOrder(
-        number=raw["PurchaseOrder"],
-        supplier_id=str(raw["Supplier"]),
-        currency=raw.get("DocumentCurrency", "INR"),
-        order_date=date.fromisoformat(raw["PurchaseOrderDate"]) if raw.get("PurchaseOrderDate") else None,
-        items=tuple(
-            PurchaseOrderItem(
-                item=str(i["PurchaseOrderItem"]),
-                description=i["Description"],
-                quantity=Decimal(str(i["OrderQuantity"])),
-                unit=i.get("Unit", "EA"),
-                net_price=Decimal(str(i["NetPrice"])),
-                received_quantity=Decimal(str(i.get("ReceivedQuantity", "0"))),
-                invoiced_quantity=Decimal(str(i.get("InvoicedQuantity", "0"))),
-            )
-            for i in raw.get("Items", [])
-        ),
-    )
+@dataclass(frozen=True, slots=True)
+class InvoiceLine:
+    po_item: str  # the purchase order line this invoice line was matched to
+    quantity: Decimal
+    amount: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class SupplierInvoice:
+    """An approved invoice, as it is posted to the ERP."""
+
+    supplier_id: str
+    invoice_number: str | None
+    po_number: str | None
+    invoice_date: date | None
+    currency: str
+    gross_amount: Decimal
+    lines: tuple[InvoiceLine, ...]
 
 
 class Erp(Protocol):
     def list_suppliers(self) -> list[Supplier]: ...
     def get_supplier(self, erp_id: str) -> Supplier | None: ...
-    def get_company(self) -> dict[str, Any]: ...
+    def get_company(self) -> Company: ...
     def list_purchase_orders(self, supplier_id: str | None = None) -> list[PurchaseOrder]: ...
     def get_purchase_order(self, number: str) -> PurchaseOrder | None: ...
-    def post_supplier_invoice(self, idempotency_key: str, payload: dict[str, Any]) -> PostingResult: ...
+    def post_supplier_invoice(self, idempotency_key: str, invoice: SupplierInvoice) -> PostingResult: ...
     def ping(self) -> None: ...
     def close(self) -> None: ...
 
@@ -184,82 +177,7 @@ class HttpErp:
             return response.text
 
 
-class ErpClient(HttpErp):
-    """SAP S/4HANA-shaped API (erp-mock)."""
-
-    def __init__(
-        self,
-        base_url: str,
-        api_key: str,
-        timeout: float = 10.0,
-        transport: httpx.BaseTransport | None = None,
-        attempts: int = 3,
-        backoff_seconds: float = 0.5,
-    ) -> None:
-        super().__init__(base_url, {"X-API-Key": api_key}, timeout, transport, attempts, backoff_seconds)
-
-    @classmethod
-    def from_settings(cls, settings: Settings) -> ErpClient:
-        return cls(settings.erp_base_url, settings.erp_api_key.get_secret_value(), settings.erp_timeout_seconds)
-
-    def list_suppliers(self) -> list[Supplier]:
-        response = self._call("list_suppliers", lambda: self._http.get("/api/suppliers"))
-        if not response.is_success:
-            raise ErpRejectedError(response.status_code, self._detail(response))
-        return [_supplier(s) for s in response.json()["value"]]
-
-    def get_supplier(self, erp_id: str) -> Supplier | None:
-        response = self._call("get_supplier", lambda: self._http.get(f"/api/suppliers/{erp_id}"))
-        if response.status_code == 404:
-            return None
-        if not response.is_success:
-            raise ErpRejectedError(response.status_code, self._detail(response))
-        return _supplier(response.json())
-
-    def get_company(self) -> dict[str, Any]:
-        response = self._call("get_company", lambda: self._http.get("/api/company"))
-        if not response.is_success:
-            raise ErpRejectedError(response.status_code, self._detail(response))
-        return dict(response.json())
-
-    def list_purchase_orders(self, supplier_id: str | None = None) -> list[PurchaseOrder]:
-        params = {"supplier": supplier_id} if supplier_id else None
-        response = self._call("list_purchase_orders", lambda: self._http.get("/api/purchase-orders", params=params))
-        if not response.is_success:
-            raise ErpRejectedError(response.status_code, self._detail(response))
-        return [_purchase_order(po) for po in response.json()["value"]]
-
-    def get_purchase_order(self, number: str) -> PurchaseOrder | None:
-        response = self._call(
-            "get_purchase_order", lambda: self._http.get(f"/api/purchase-orders/{quote(number, safe='')}")
-        )
-        if response.status_code == 404:
-            return None
-        if not response.is_success:
-            raise ErpRejectedError(response.status_code, self._detail(response))
-        return _purchase_order(response.json())
-
-    def post_supplier_invoice(self, idempotency_key: str, payload: dict[str, Any]) -> PostingResult:
-        """Posting is idempotent on `idempotency_key`, so a retry after a timeout cannot double-book."""
-        response = self._call(
-            "post_supplier_invoice",
-            lambda: self._http.post(
-                "/api/supplier-invoices", json=payload, headers={"Idempotency-Key": idempotency_key}
-            ),
-        )
-        if not response.is_success:
-            raise ErpRejectedError(response.status_code, self._detail(response))
-        body = response.json()
-        log.info("erp_invoice_posted", document=body["SupplierInvoice"], idempotency_key=idempotency_key)
-        return PostingResult(document_number=str(body["SupplierInvoice"]), fiscal_year=str(body["FiscalYear"]))
-
-    def ping(self) -> None:
-        self._call("health", lambda: self._http.get("/health")).raise_for_status()
-
-
 def build_erp_client(settings: Settings) -> Erp:
-    if settings.erp_provider == "erpnext":
-        from app.services.erpnext import ErpNextClient
+    from app.services.erpnext import ErpNextClient  # erpnext.py builds on this module
 
-        return ErpNextClient.from_settings(settings)
-    return ErpClient.from_settings(settings)
+    return ErpNextClient.from_settings(settings)

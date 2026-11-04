@@ -1,13 +1,13 @@
 """Prepare an ERPNext site for the platform: `iip erpnext-setup`.
 
-Turns a freshly created ERPNext site into the demo company's ERP, with the same master data the
-erp-mock service serves (erp_demo_data.json), so `iip seed` and the sample invoices work unchanged:
+Turns a freshly created ERPNext site into the demo company's ERP, using the master data in
+demo_company.json, which `iip seed` and the sample invoices are written against:
 
 1. completes the setup wizard for Acme Manufacturing India (INR, Indian fiscal years);
 2. creates an integration user for the platform, with only the buying and accounting roles it needs,
    and gives it the API key and secret the platform is configured with;
 3. adds document naming rules so suppliers are numbered 100010, 100011, ... and purchase orders
-   4500012101, 4500012102, ..., as in the mock (and in SAP);
+   4500012101, 4500012102, ..., the numbers the demo invoices refer to;
 4. books the 8 suppliers (with GSTIN, address and payment terms), their items, and the 10 submitted
    purchase orders with goods receipts, dated relative to today.
 
@@ -31,7 +31,7 @@ import httpx
 
 from app.db import utcnow
 
-DATA_FILE = Path(__file__).with_name("erp_demo_data.json")
+DATA_FILE = Path(__file__).with_name("demo_company.json")
 COMPANY_ABBR = "AMI"
 TAX_ACCOUNT_NAME = "Input GST"
 INTEGRATION_USER = "invoice-platform@erp.local"
@@ -81,27 +81,27 @@ def plan_orders(data: dict[str, Any], today: date) -> list[PlannedOrder]:
     """The demo purchase orders, moved in time so the newest is two weeks old, keeping their spacing.
     Goods arrive five days after ordering (but never in the future)."""
     orders = data["purchase_orders"]
-    newest = max(date.fromisoformat(po["PurchaseOrderDate"]) for po in orders)
+    newest = max(date.fromisoformat(po["order_date"]) for po in orders)
     shift = (today - timedelta(days=14)) - newest
     planned = []
     for po in orders:
-        ordered_on = date.fromisoformat(po["PurchaseOrderDate"]) + shift
+        ordered_on = date.fromisoformat(po["order_date"]) + shift
         planned.append(
             PlannedOrder(
-                number=po["PurchaseOrder"],
-                supplier=po["Supplier"],
+                number=po["number"],
+                supplier=po["supplier"],
                 order_date=ordered_on,
                 receipt_date=min(ordered_on + timedelta(days=5), today - timedelta(days=1)),
                 lines=tuple(
                     PlannedLine(
-                        item_code=item_code(item["Description"]),
-                        description=item["Description"],
-                        unit=item["Unit"],
-                        ordered=Decimal(item["OrderQuantity"]),
-                        received=Decimal(item["ReceivedQuantity"]),
-                        rate=Decimal(item["NetPrice"]),
+                        item_code=item_code(line["description"]),
+                        description=line["description"],
+                        unit=line["unit"],
+                        ordered=Decimal(line["quantity"]),
+                        received=Decimal(line["received"]),
+                        rate=Decimal(line["price"]),
                     )
-                    for item in po["Items"]
+                    for line in po["lines"]
                 ),
             )
         )
@@ -197,7 +197,7 @@ def setup(
 ) -> SetupResult:
     data = json.loads(DATA_FILE.read_text(encoding="utf-8"))
     today = today or utcnow().date()
-    company = data["company"]["CompanyName"]
+    company = data["company"]["name"]
     site = Site(url, transport)
     site.wait(log=log)
     site.login(admin_password)
@@ -220,7 +220,7 @@ def setup(
                 "fy_end_date": fy_end.isoformat(),
             },
         )
-    site.update("Company", company, {"tax_id": data["company"]["TaxNumber"]})
+    site.update("Company", company, {"tax_id": data["company"]["tax_id"]})
     orders = plan_orders(data, today)
     for start, end in {fiscal_year(day) for po in orders for day in (po.order_date, po.receipt_date)}:
         if site.find("Fiscal Year", [["year_start_date", "=", start.isoformat()]]) is None:
@@ -261,10 +261,10 @@ def setup(
         )
     site.update("User", INTEGRATION_USER, {"api_key": api_key, "api_secret": api_secret})
 
-    # 3. Number suppliers and purchase orders like the mock (and SAP) does.
+    # 3. Number suppliers and purchase orders the way the demo invoices refer to them.
     suppliers = data["suppliers"]
     for doctype, numbers in (
-        ("Supplier", [s["Supplier"] for s in suppliers]),
+        ("Supplier", [s["number"] for s in suppliers]),
         ("Purchase Order", [po.number for po in orders]),
     ):
         if site.find("Document Naming Rule", [["document_type", "=", doctype]]) is None:
@@ -287,7 +287,7 @@ def setup(
         {"supplier_group_name": SUPPLIER_GROUP, "parent_supplier_group": "All Supplier Groups"},
     )
     site.ensure("Item Group", ITEM_GROUP, {"item_group_name": ITEM_GROUP, "parent_item_group": "All Item Groups"})
-    for days in sorted({int(s["PaymentTermsDays"]) for s in suppliers}):
+    for days in sorted({int(s["payment_terms_days"]) for s in suppliers}):
         terms = {"invoice_portion": 100, "due_date_based_on": "Day(s) after invoice date", "credit_days": days}
         site.ensure("Payment Term", f"Net {days}", {"payment_term_name": f"Net {days}", **terms})
         site.ensure(
@@ -296,39 +296,39 @@ def setup(
             {"template_name": f"Net {days}", "terms": [{"payment_term": f"Net {days}", **terms}]},
         )
 
-    for supplier in sorted(suppliers, key=lambda s: s["Supplier"]):
-        if site.get("Supplier", supplier["Supplier"]) is not None:
+    for supplier in sorted(suppliers, key=lambda s: s["number"]):
+        if site.get("Supplier", supplier["number"]) is not None:
             continue
         created = site.insert(
             "Supplier",
             {
-                "supplier_name": supplier["SupplierName"],
+                "supplier_name": supplier["name"],
                 "supplier_group": SUPPLIER_GROUP,
                 "supplier_type": "Company",
                 "country": "India",
-                "tax_id": supplier["TaxNumber"],
-                "payment_terms": f"Net {supplier['PaymentTermsDays']}",
-                "default_currency": supplier["Currency"],
+                "tax_id": supplier["tax_id"],
+                "payment_terms": f"Net {supplier['payment_terms_days']}",
+                "default_currency": supplier["currency"],
             },
         )["name"]
-        if created != supplier["Supplier"]:
-            raise SetupError(f"{supplier['SupplierName']} was numbered {created}, expected {supplier['Supplier']}")
+        if created != supplier["number"]:
+            raise SetupError(f"{supplier['name']} was numbered {created}, expected {supplier['number']}")
         address = site.insert(
             "Address",
             {
-                "address_title": supplier["SupplierName"],
+                "address_title": supplier["name"],
                 "address_type": "Billing",
-                "address_line1": supplier["Street"],
-                "city": supplier["City"],
-                "state": supplier["Region"],
-                "pincode": supplier["PostalCode"],
+                "address_line1": supplier["street"],
+                "city": supplier["city"],
+                "state": supplier["region"],
+                "pincode": supplier["postal_code"],
                 "country": "India",
                 "is_primary_address": 1,
                 "links": [{"link_doctype": "Supplier", "link_name": created}],
             },
         )["name"]
         site.update("Supplier", created, {"supplier_primary_address": address})
-        log(f"Supplier {created}: {supplier['SupplierName']}")
+        log(f"Supplier {created}: {supplier['name']}")
 
     for unit in sorted({line.unit for po in orders for line in po.lines}):
         site.ensure("UOM", unit, {"uom_name": unit, "must_be_whole_number": 1})

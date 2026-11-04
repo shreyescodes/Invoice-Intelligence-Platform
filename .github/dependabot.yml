@@ -16,5 +16,5 @@ updates:
     directory: /
     schedule: { interval: monthly }
   - package-ecosystem: docker
-    directories: ["/backend", "/frontend", "/erp-mock"]
+    directories: ["/backend", "/frontend"]
     schedule: { interval: monthly }
