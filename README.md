@@ -45,11 +45,12 @@ automatically** or **routed to an approver with the exact reasons it was stopped
 
 ## What's real and what's simulated
 
-The platform's own logic is real and tested. The systems around it are stand-ins you swap for your own.
+The platform's own logic is real and tested, and so is its ERP: a real ERPNext. The other systems around it
+are adapters you point at your own services.
 
 | Part | Status |
 |---|---|
-| Extraction, validation rules, 3-way match, policy language and approval policy, segregation of duties, audit trail, job queue, retries, idempotent posting, auth, SQL guard, API, UI | **Real.** 280 backend and 101 frontend tests with [enforced coverage](#test-coverage), Playwright end-to-end tests; runs locally against SQLite and in CI against PostgreSQL. |
+| Extraction, validation rules, 3-way match, policy language and approval policy, segregation of duties, audit trail, job queue, retries, idempotent posting, auth, SQL guard, API, UI | **Real.** 283 backend and 101 frontend tests with [enforced coverage](#test-coverage), Playwright end-to-end tests; runs locally against SQLite and in CI against PostgreSQL. |
 | Extraction on documents this project didn't create | **Measured** on 115 public invoices; see [below](#extraction-accuracy-on-real-invoices). |
 | ZUGFeRD / Factur-X e-invoice reading | **Real**, exercised on 104 corpus e-invoices. |
 | ERP | **Real ERPNext.** [`erpnext.py`](backend/app/services/erpnext.py) reads suppliers, purchase orders and goods receipts from ERPNext and posts submitted Purchase Invoices against the PO, idempotently. `docker compose` starts ERPNext v16 next to the platform, and [`iip erpnext-setup`](backend/app/demo/erpnext_setup.py) books the demo company into it: 8 suppliers and 10 submitted purchase orders with goods receipts. CI runs the pipeline against a live ERPNext and checks that each approved invoice lands in it exactly once. |
@@ -129,8 +130,9 @@ flowchart LR
 - **The API never blocks on slow work.** Uploads return `202 Accepted` and the UI polls while an
   invoice is in flight; extraction, ERP calls and scoring all happen in the worker.
 - **Adapters at the edges.** Storage (local / Azure Blob), extraction (PDF text / Azure Document
-  Intelligence), LLM (any OpenAI-compatible endpoint) and the ERP client are swappable through
-  configuration; the core pipeline doesn't know which one it is talking to.
+  Intelligence) and the LLM (any OpenAI-compatible endpoint) are swappable through configuration. The
+  pipeline reaches ERPNext only through the `Erp` protocol, so another ERP would be one more
+  implementation of it.
 
 ```mermaid
 stateDiagram-v2
@@ -183,7 +185,7 @@ Later starts reuse the ERPNext site and take seconds. The API docs are at
 http://localhost:8080/api/docs.
 
 ERPNext itself is at **http://localhost:8180** (`Administrator` / `admin`). Suppliers are numbered
-100010–100017 and purchase orders 4500012101–4500012110, as in SAP; the invoices the platform posts
+100010–100017 and purchase orders 4500012101–4500012110; the invoices the platform posts
 appear under **Buying › Purchase Invoice**. `docker compose down -v` deletes everything, ERPNext
 included. The credentials in [`docker-compose.yml`](docker-compose.yml) are for local use only.
 
@@ -204,14 +206,14 @@ default, and the ERP settings default to that local ERPNext.
 # 1. ERPNext, on http://localhost:8180 (the only part that needs Docker; the first start takes 5-10 minutes)
 docker compose -f deploy/erpnext/compose.yml up -d
 
-# 2. API with an in-process worker (terminal 2)
+# 2. API with an in-process worker (terminal 1)
 cd backend && uv sync --all-extras
 export DEMO_MODE=true EMBEDDED_WORKER=true          # PowerShell: $env:DEMO_MODE="true"; ...
 uv run iip erpnext-setup                            # waits for ERPNext, then books the demo company
 uv run iip migrate && uv run iip seed --process
 uv run uvicorn app.main:app --port 8000
 
-# 3. Web app (terminal 3)
+# 3. Web app (terminal 2)
 cd frontend && npm ci && npm run dev                 # http://localhost:5173
 ```
 
@@ -254,7 +256,6 @@ in [`backend/app/config.py`](backend/app/config.py). The important ones:
 | `ERP_API_KEY` / `ERP_API_SECRET` | local values | API key and secret of the ERPNext integration user; production refuses the local secret |
 | `ERPNEXT_TAX_ACCOUNT` / `ERPNEXT_COMPANY` | `Input GST - AMI` / — | Account head for invoice tax, and the company if the site has several |
 | `ERPNEXT_ADMIN_PASSWORD` | `admin` | ERPNext Administrator password, used by `iip erpnext-setup` and the bundled site |
-| `ERPNEXT_TAX_ACCOUNT` / `ERPNEXT_COMPANY` | — | ERPNext account head for invoice tax (required), and the company if the site has several |
 | `POLICY_FILE` | built-in | Policy rules ([reference](docs/policy-language.md)); check a file with `iip check-policy FILE` |
 | `AUTO_APPROVE_LIMIT` | `250000` | Largest invoice that may be approved without a human |
 | `APPROVER_LIMIT` | `1000000` | Largest invoice an approver (not admin) may approve |
@@ -267,7 +268,7 @@ in [`backend/app/config.py`](backend/app/config.py). The important ones:
 
 ```bash
 cd backend
-uv run pytest --cov           # 280 tests (3 more need live ERPNext); set TEST_DATABASE_URL to run them against PostgreSQL
+uv run pytest --cov           # 283 tests (3 more need live ERPNext); set TEST_DATABASE_URL to run them against PostgreSQL
 uv run python -m benchmarks.realworld.run   # extraction accuracy on 115 public invoices
 uv run ruff check . && uv run ruff format --check .
 uv run mypy app               # strict mode
@@ -284,11 +285,14 @@ npm run gen:api               # regenerate TypeScript types from openapi.json
 
 | Part | Tests | Coverage | CI fails below | Configured in |
 |---|---|---|---|---|
-| Backend | 280 | 89% (lines and branches) | 85% | [`backend/pyproject.toml`](backend/pyproject.toml) |
+| Backend | 283 | 89% (lines and branches) | 85% | [`backend/pyproject.toml`](backend/pyproject.toml) |
 | Frontend | 101 | 95% lines, 84% branches | 90% lines, 80% branches | [`frontend/vite.config.ts`](frontend/vite.config.ts) |
 
 Each CI run shows the coverage tables in its job summary, and keeps the reports (`coverage.xml`,
-`lcov.info`) as downloadable artifacts. Frontend tests render each page against an in-memory fake of the
+`lcov.info`) as downloadable artifacts. The backend unit tests talk to an in-memory stand-in for
+ERPNext's REST API ([`tests/fakes.py`](backend/tests/fakes.py)), so they run in minutes; the app itself
+never uses it. A real ERPNext is exercised in CI by the live integration tests and the end-to-end job,
+which checks that each approved demo invoice lands in ERPNext exactly once. Frontend tests render each page against an in-memory fake of the
 API ([`src/test/`](frontend/src/test)), so they exercise the real data fetching, routing and auth. The
 charts only draw at a real screen size, so they are exercised by the Playwright smoke tests, which load
 the overview in a browser, rather than by these unit tests.
@@ -311,7 +315,7 @@ backend/              FastAPI app, worker and CLI (one image, three roles)
   tests/              unit, API and end-to-end pipeline tests; integration/ runs against live ERPNext
 frontend/             React 19 + TypeScript + Tailwind v4 SPA, nginx config, Playwright specs
 infra/                Bicep: Azure Container Apps, PostgreSQL Flexible Server, Blob, Key Vault, ACR
-deploy/               Postgres init, Prometheus rules, Grafana dashboard, ERPNext test site
+deploy/               Postgres init, Prometheus rules, Grafana dashboard, the ERPNext site the stack runs
 docs/                 architecture, deployment and operations, ADRs, screenshots
 samples/invoices/     the demo PDFs
 ```
