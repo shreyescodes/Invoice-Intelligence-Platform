@@ -418,6 +418,8 @@ _LEGAL_RE = re.compile(
 )
 _POSTCODE_RE = re.compile(r"\b(?:[A-Z]{1,2}-?)?\d{4,6}\b|\b[A-Z]\d[A-Z]\s?\d[A-Z]\d\b|\b\d{4}\s?[A-Z]{2}\b")
 _SEPARATORS_RE = re.compile(r"\s+[·•|–-]\s+|\s*·\s*|\s+\|\s+")
+# An amount with grouping or two decimals, in either convention: 15,000.00 · 1.234,56 · 9,500.00
+_MONEY_RE = re.compile(r"\d[\d,.\s']*[.,]\d{2}(?!\d)")
 _NOT_A_NAME_RE = re.compile(
     r"^(?:tax\s+invoice|invoice|factuur|facture|rechnung|bill|receipt|original|duplicate|page|seite|gstin|pan|"
     r"cin|phone|tel|fax|e-?mail|www\.|http|iban|bic|swift|vat|btw|tva|ust|steuer|nummer|number|name|anschrift|"
@@ -466,8 +468,11 @@ def find_vendor(lines: Sequence[str]) -> tuple[str, float] | None:
                 and (_LEGAL_RE.search(candidate) or not re.search(r"\d", candidate))
             ):
                 return candidate, LABELLED - 0.1
-    # 2. Sender line of a business letter: "Company GmbH · Street 1 · 12345 City".
+    # 2. Sender line of a business letter: "Company GmbH · Street 1 · 12345 City". A line with money on it
+    # is an item row ("Support plan - Oct 2026 1 15,000.00", where the year passes for a postcode).
     for i, line in enumerate(lines[: max(12, len(lines) // 3)]):
+        if _MONEY_RE.search(line):
+            continue
         parts = [p for p in _SEPARATORS_RE.split(line) if p.strip()]
         if len(parts) >= 2 and any(_POSTCODE_RE.search(p) for p in parts[1:]) and i not in blocked:
             name = _clean_name(parts[0])

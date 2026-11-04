@@ -9,6 +9,7 @@ import pytest
 from app.demo.invoice_pdf import Line, amount_in_words, inr
 from app.services.extraction import ExtractionError, InvoiceExtractor
 from app.services.extraction.base import ExtractionResult
+from app.services.extraction.fields import find_vendor
 from app.services.extraction.llm_refine import refine_with_llm
 from app.services.extraction.parsing import detect_currency, parse_amount, parse_date, parse_invoice_text
 from app.services.extraction.pdf_text import PdfTextExtractor
@@ -157,3 +158,26 @@ def test_indian_number_helpers() -> None:
     assert inr(Decimal("1234567.5")) == "12,34,567.50"
     assert inr(Decimal("999")) == "999.00"
     assert amount_in_words(Decimal("96170")) == "Indian Rupees Ninety Six Thousand One Hundred Seventy Only"
+
+
+def test_item_rows_are_not_mistaken_for_the_sender_line() -> None:
+    """'Premium support plan - Oct 2026 1 15,000.00' looks like 'Name - 2026 City' (a year passes for a
+    postcode). With a short buyer block it falls inside the letterhead window; it must not become the vendor."""
+    lines = [
+        "INVOICE",
+        "Bluepeak Cloud Services Pvt Ltd",
+        "7th Floor, Prestige Tech Park, Outer Ring Road, Bengaluru 560103, Karnataka",
+        "GSTIN: 29AAFCB5678K1Z2 Invoice #: BPC-2026-0931",
+        "Date of Issue: 2026-10-28",
+        "Billed To Payment Due: 2026-11-27",
+        "Acme Manufacturing India Pvt Ltd Purchase Order: 4500012102",
+        "GSTIN: 29AAACA4821K1Z6",
+        "Description Qty Rate Amount",
+        "Managed Kubernetes cluster - Oct 2026 1 48,000.00 48,000.00",
+        "Object storage 10 TB-month - Oct 2026 1 9,500.00 9,500.00",
+        "Premium support plan - Oct 2026 1 15,000.00 15,000.00",
+        "Taxable Value 72,500.00",
+    ]
+    vendor = find_vendor(lines)
+    assert vendor is not None
+    assert vendor[0] == "Bluepeak Cloud Services Pvt Ltd"
