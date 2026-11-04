@@ -125,8 +125,8 @@ jobs:
       - name: Start ERPNext and create a site
         run: |
           docker compose up --detach
-          docker compose wait create-site || true
-          test "$(docker compose ps --all --format '{{.ExitCode}}' create-site)" = "0"
+          docker compose wait erpnext-create-site || true
+          test "$(docker compose ps --all --format '{{.ExitCode}}' erpnext-create-site)" = "0"
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.13.6"
@@ -192,13 +192,17 @@ jobs:
         run: docker compose --profile observability --profile llm config --quiet
 
   e2e:
-    name: End-to-end (docker compose)
+    name: End-to-end (docker compose, with ERPNext)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     needs: [backend, erp-mock, frontend]
     steps:
       - uses: actions/checkout@v4
-      - name: Start the stack
-        run: docker compose up --build --detach --wait --wait-timeout 300 web worker
+      - name: Start the stack (builds the ERPNext site and loads the demo company into it)
+        run: docker compose up --build --detach --wait --wait-timeout 1200 web worker
+      - name: ERPNext setup output
+        if: always()
+        run: docker compose logs --no-color erpnext-setup
       - name: Wait for the demo seed
         run: |
           docker compose up --exit-code-from seed seed

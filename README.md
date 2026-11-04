@@ -53,7 +53,7 @@ The platform's own logic is real and tested. The systems around it are stand-ins
 | Extraction on documents this project didn't create | **Measured** on 115 public invoices; see [below](#extraction-accuracy-on-real-invoices). |
 | ZUGFeRD / Factur-X e-invoice reading | **Real**, exercised on 104 corpus e-invoices. |
 | ERP: ERPNext | **Real.** [`erpnext.py`](backend/app/services/erpnext.py) reads suppliers, purchase orders and goods receipts from ERPNext and posts submitted Purchase Invoices against the PO, idempotently. CI starts ERPNext v16, books a supplier, items, POs and goods receipts, and runs the pipeline against it ([test](backend/tests/integration/test_erpnext_live.py)). |
-| ERP: demo stack | **Mock.** `docker compose` uses [`erp-mock/`](erp-mock), a small SAP S/4HANA-shaped service with fictional suppliers, so the demo starts in seconds. Set `ERP_PROVIDER=erpnext` to use ERPNext instead. |
+| ERP: demo stack | **Real ERPNext.** `docker compose` starts ERPNext v16 next to the platform, and [`iip erpnext-setup`](backend/app/demo/erpnext_setup.py) books the demo company into it: 8 suppliers and 10 submitted purchase orders with goods receipts. Approved invoices are posted to ERPNext as Purchase Invoices you can open there. The SAP S/4HANA-shaped [`erp-mock/`](erp-mock) is still used by the backend tests and the no-Docker setup; the `mock-erp-usage` branch runs the whole demo on it. |
 | Demo data | **Synthetic.** Twelve months of history are generated straight into the database by `iip seed`, and the 12 sample PDFs are rendered by the project. Company names are fictional. |
 | Anomaly model | **Trained on synthetic data** (and so evaluated on it). Retrain on your own approved invoices with `iip train-anomaly --from-db`. |
 | LLM refinement, Azure Document Intelligence, Azure Blob Storage | **Adapters**, tested against recorded or fake responses, not against the live services. |
@@ -171,9 +171,22 @@ sign-in screen):
 | Approver | `approver@acme.test` | `approver-demo-pass` | approve or reject up to ₹10 L |
 | Admin | `admin@acme.test` | `admin-demo-pass` | approve any amount, retry failed invoices |
 
-On first start, compose runs the migrations and the demo seed (users, the vendor master from the ERP,
-a year of invoice history, and 11 fresh invoices that go through the live pipeline). The API docs are
-at http://localhost:8080/api/docs.
+On first start, compose:
+
+1. starts ERPNext and creates its site (the slow part: allow 5 to 10 minutes, and a few GB of memory);
+2. runs `iip erpnext-setup`, which completes ERPNext's setup wizard for the demo company, creates an
+   integration user with the platform's API key, and books the suppliers, items, purchase orders and
+   goods receipts;
+3. runs the migrations and the demo seed (users, the vendor master from ERPNext, a year of invoice
+   history, and 11 fresh invoices that go through the live pipeline).
+
+Later starts reuse the ERPNext site and take seconds. The API docs are at
+http://localhost:8080/api/docs.
+
+ERPNext itself is at **http://localhost:8180** (`Administrator` / `admin`). Suppliers are numbered
+100010–100017 and purchase orders 4500012101–4500012110, as in SAP; the invoices the platform posts
+appear under **Buying › Purchase Invoice**. `docker compose down -v` deletes everything, ERPNext
+included. The credentials in [`docker-compose.yml`](docker-compose.yml) are for local use only.
 
 Optional profiles:
 
@@ -188,7 +201,9 @@ LLM_PROVIDER=openai docker compose --profile llm up   # free-form questions on t
 Needs Python 3.12, [uv](https://docs.astral.sh/uv/) and Node 22. SQLite is used by default.
 
 ```bash
-# 1. Mock ERP (terminal 1)
+# 1. Mock ERP (terminal 1). For ERPNext instead: `docker compose -f deploy/erpnext/compose.yml up -d`,
+#    set ERP_PROVIDER=erpnext, ERP_BASE_URL=http://localhost:8180, ERP_API_KEY, ERP_API_SECRET,
+#    ERPNEXT_TAX_ACCOUNT="Input GST - AMI", and run `uv run iip erpnext-setup` before seeding.
 cd erp-mock && uv sync && uv run uvicorn erp_mock.main:app --port 8100
 
 # 2. API with an in-process worker (terminal 2)
@@ -235,8 +250,9 @@ in [`backend/app/config.py`](backend/app/config.py). The important ones:
 | `STORAGE_BACKEND` | `local` | `local` or `azure_blob` (`AZURE_STORAGE_ACCOUNT_URL`, managed identity) |
 | `EXTRACTOR` | `pdf_text` | `pdf_text` or `azure_document_intelligence` (`AZURE_DI_ENDPOINT`) |
 | `LLM_PROVIDER` | `none` | `openai` (any OpenAI-compatible URL via `LLM_BASE_URL`) or `azure_openai` |
-| `ERP_PROVIDER` | `sap_mock` | `sap_mock` (erp-mock) or `erpnext` |
+| `ERP_PROVIDER` | `sap_mock` (`erpnext` in docker compose) | `sap_mock` (erp-mock) or `erpnext` |
 | `ERP_BASE_URL` / `ERP_API_KEY` / `ERP_API_SECRET` | mock | ERP location and credentials (an ERPNext API key and secret) |
+| `ERPNEXT_ADMIN_PASSWORD` | `admin` | ERPNext Administrator password, used by `iip erpnext-setup` and the bundled site |
 | `ERPNEXT_TAX_ACCOUNT` / `ERPNEXT_COMPANY` | — | ERPNext account head for invoice tax (required), and the company if the site has several |
 | `POLICY_FILE` | built-in | Policy rules ([reference](docs/policy-language.md)); check a file with `iip check-policy FILE` |
 | `AUTO_APPROVE_LIMIT` | `250000` | Largest invoice that may be approved without a human |

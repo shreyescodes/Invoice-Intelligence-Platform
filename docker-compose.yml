@@ -1,7 +1,13 @@
 # Local stack: `docker compose up --build`, then open http://localhost:8080
+# The platform runs against a real ERPNext v16 (http://localhost:8180, Administrator / admin). The first
+# start builds the ERPNext site and loads the demo company into it, which takes 5-10 minutes.
 #   --profile observability   adds Prometheus (http://localhost:9090) and Grafana (http://localhost:3000)
 #   --profile llm             adds Ollama for free-form questions on the Ask page (see README)
+# The credentials below are for local use only; set your own in .env for anything else.
 name: invoice-intelligence
+
+include:
+  - deploy/erpnext/compose.yml
 
 x-backend: &backend
   build: ./backend
@@ -13,8 +19,13 @@ x-backend: &backend
     DATABASE_URL: postgresql+psycopg://iip:${POSTGRES_PASSWORD:-iip}@postgres:5432/iip
     # NL analytics runs as a role that can only SELECT from the analytics_* views.
     ANALYTICS_DATABASE_URL: postgresql+psycopg://iip_readonly:${READONLY_PASSWORD:-readonly}@postgres:5432/iip
-    ERP_BASE_URL: http://erp:8100
-    ERP_API_KEY: ${ERP_API_KEY:-dev-erp-key}
+    ERP_PROVIDER: erpnext
+    ERP_BASE_URL: ${ERP_BASE_URL:-http://erpnext-frontend:8080}
+    # The platform's ERPNext API key and secret; `iip erpnext-setup` gives them to its integration user.
+    ERP_API_KEY: ${ERP_API_KEY:-iip-local-api-key}
+    ERP_API_SECRET: ${ERP_API_SECRET:-iip-local-api-secret-change-me}
+    ERPNEXT_COMPANY: Acme Manufacturing India Pvt Ltd
+    ERPNEXT_TAX_ACCOUNT: Input GST - AMI
     LOG_LEVEL: ${LOG_LEVEL:-INFO}
     LOG_FORMAT: json
     CORS_ORIGINS: '["http://localhost:8080"]'
@@ -46,15 +57,19 @@ services:
       retries: 20
     restart: unless-stopped
 
-  erp:
-    build: ./erp-mock
-    image: invoice-intelligence/erp-mock:local
+  # Loads the demo company, suppliers and purchase orders into ERPNext (safe to run again).
+  erpnext-setup:
+    <<: *backend
+    command: ["iip", "erpnext-setup"]
     environment:
-      ERP_API_KEY: ${ERP_API_KEY:-dev-erp-key}
-      ERP_FAILURE_RATE: ${ERP_FAILURE_RATE:-0}
-    ports:
-      - "127.0.0.1:8100:8100"
-    restart: unless-stopped
+      <<: *backend-env
+      ERPNEXT_ADMIN_PASSWORD: ${ERPNEXT_ADMIN_PASSWORD:-admin}
+    restart: "no"
+    depends_on:
+      erpnext-create-site:
+        condition: service_completed_successfully
+      erpnext-frontend:
+        condition: service_started
 
   migrate:
     <<: *backend
@@ -71,8 +86,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-      erp:
-        condition: service_healthy
+      erpnext-setup:
+        condition: service_completed_successfully
 
   api:
     <<: *backend
@@ -93,8 +108,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-      erp:
-        condition: service_healthy
+      erpnext-setup:
+        condition: service_completed_successfully
 
   web:
     build: ./frontend

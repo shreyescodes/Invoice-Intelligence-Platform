@@ -163,6 +163,28 @@ def _openapi(args: argparse.Namespace) -> None:
         print(f"Wrote {args.out}")
 
 
+def _erpnext_setup(args: argparse.Namespace) -> None:
+    from app.config import get_settings
+    from app.demo.erpnext_setup import SetupError, setup
+
+    settings = get_settings()
+    if settings.erp_api_secret is None:
+        sys.exit("Set ERP_API_KEY and ERP_API_SECRET: they become the platform's ERPNext API credentials.")
+    try:
+        result = setup(
+            args.url or settings.erp_base_url,
+            os.environ.get("ERPNEXT_ADMIN_PASSWORD", "admin"),
+            settings.erp_api_key.get_secret_value(),
+            settings.erp_api_secret.get_secret_value(),
+        )
+    except SetupError as exc:
+        sys.exit(f"ERPNext setup failed: {exc}")
+    print(
+        f"ERPNext is ready: {result.company}, {result.suppliers} suppliers, {result.purchase_orders} purchase "
+        f"orders. Tax account: {result.tax_account}."
+    )
+
+
 def _check_policy(args: argparse.Namespace) -> None:
     from app.config import get_settings
     from app.policylang import PolicyError
@@ -216,6 +238,10 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("export-openapi", help="write the OpenAPI document")
     p.add_argument("--out", default="-")
     p.set_defaults(func=_openapi)
+
+    p = sub.add_parser("erpnext-setup", help="prepare an ERPNext site with the demo company, suppliers and POs")
+    p.add_argument("--url", help="ERPNext URL (default: ERP_BASE_URL)")
+    p.set_defaults(func=_erpnext_setup)
 
     p = sub.add_parser("check-policy", help="compile a policy file and report any errors")
     p.add_argument("file", nargs="?", help="policy file (default: POLICY_FILE, or the built-in policy)")

@@ -1,17 +1,20 @@
-# A throwaway ERPNext site for integration tests, after frappe_docker's pwd.yml.
-#   docker compose -f deploy/erpnext/compose.yml up -d
-#   docker compose -f deploy/erpnext/compose.yml wait create-site
-# ERPNext is then served on http://localhost:8180 (Administrator / admin). Never expose this setup.
+# An ERPNext v16 site, after frappe_docker's pwd.yml. Used two ways:
+#   - by the main docker-compose.yml, which includes it so the platform runs against a real ERPNext;
+#   - on its own, for the live integration tests:
+#       docker compose -f deploy/erpnext/compose.yml up -d
+#       docker compose -f deploy/erpnext/compose.yml wait erpnext-create-site
+# ERPNext is served on http://localhost:8180 (Administrator / ERPNEXT_ADMIN_PASSWORD, default "admin").
+# Local and demo use only: never expose this setup.
 name: iip-erpnext
 
 x-erpnext: &erpnext
   image: frappe/erpnext:v16.36.1
   volumes:
-    - sites:/home/frappe/frappe-bench/sites
-    - logs:/home/frappe/frappe-bench/logs
+    - erpnext-sites:/home/frappe/frappe-bench/sites
+    - erpnext-logs:/home/frappe/frappe-bench/logs
 
 services:
-  db:
+  erpnext-db:
     image: mariadb:11.8
     command:
       - --character-set-server=utf8mb4
@@ -19,77 +22,89 @@ services:
       - --skip-character-set-client-handshake
       - --innodb-snapshot-isolation=OFF
     environment:
-      MARIADB_ROOT_PASSWORD: admin
+      MARIADB_ROOT_PASSWORD: ${ERPNEXT_DB_ROOT_PASSWORD:-admin}
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 5s
       timeout: 5s
       retries: 20
     volumes:
-      - db-data:/var/lib/mysql
+      - erpnext-db:/var/lib/mysql
+    restart: unless-stopped
 
-  redis-cache:
+  erpnext-redis-cache:
     image: redis:6.2-alpine
+    restart: unless-stopped
 
-  redis-queue:
+  erpnext-redis-queue:
     image: redis:6.2-alpine
+    restart: unless-stopped
 
-  configurator:
+  erpnext-configurator:
     <<: *erpnext
     entrypoint: ["bash", "-c"]
     command:
       - >
         ls -1 apps > sites/apps.txt;
-        bench set-config -g db_host db;
+        bench set-config -g db_host erpnext-db;
         bench set-config -gp db_port 3306;
-        bench set-config -g redis_cache redis://redis-cache:6379;
-        bench set-config -g redis_queue redis://redis-queue:6379;
-        bench set-config -g redis_socketio redis://redis-queue:6379;
+        bench set-config -g redis_cache redis://erpnext-redis-cache:6379;
+        bench set-config -g redis_queue redis://erpnext-redis-queue:6379;
+        bench set-config -g redis_socketio redis://erpnext-redis-queue:6379;
         bench set-config -gp socketio_port 9000;
 
-  create-site:
+  # Creates the site on the first start only; later starts find it and finish straight away.
+  erpnext-create-site:
     <<: *erpnext
     depends_on:
-      configurator:
+      erpnext-configurator:
         condition: service_completed_successfully
-      db:
+      erpnext-db:
         condition: service_healthy
     entrypoint: ["bash", "-c"]
     command:
       - >
-        wait-for-it -t 120 redis-cache:6379 &&
-        wait-for-it -t 120 redis-queue:6379 &&
-        bench new-site --mariadb-user-host-login-scope='%' --admin-password=admin
-        --db-root-username=root --db-root-password=admin --install-app erpnext --set-default frontend &&
+        wait-for-it -t 120 erpnext-redis-cache:6379 &&
+        wait-for-it -t 120 erpnext-redis-queue:6379 &&
+        { test -f sites/frontend/site_config.json ||
+        bench new-site --mariadb-user-host-login-scope='%' --admin-password="$${ERPNEXT_ADMIN_PASSWORD:-admin}"
+        --db-root-username=root --db-root-password="$${ERPNEXT_DB_ROOT_PASSWORD:-admin}"
+        --install-app erpnext --set-default frontend; } &&
         key=$$(env/bin/python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())') &&
         { jq -e '.encryption_key' sites/frontend/site_config.json > /dev/null || bench --site frontend set-config encryption_key "$$key"; }
+    environment:
+      ERPNEXT_ADMIN_PASSWORD: ${ERPNEXT_ADMIN_PASSWORD:-admin}
+      ERPNEXT_DB_ROOT_PASSWORD: ${ERPNEXT_DB_ROOT_PASSWORD:-admin}
 
-  backend:
+  erpnext-backend:
     <<: *erpnext
     depends_on:
-      configurator:
+      erpnext-configurator:
         condition: service_completed_successfully
+    restart: unless-stopped
 
-  worker:
+  erpnext-worker:
     <<: *erpnext
     command: ["bench", "worker", "--queue", "long,default,short"]
     depends_on:
-      configurator:
+      erpnext-configurator:
         condition: service_completed_successfully
+    restart: unless-stopped
 
-  websocket:
+  erpnext-websocket:
     <<: *erpnext
     command: ["node", "/home/frappe/frappe-bench/apps/frappe/socketio.js"]
     depends_on:
-      configurator:
+      erpnext-configurator:
         condition: service_completed_successfully
+    restart: unless-stopped
 
-  frontend:
+  erpnext-frontend:
     <<: *erpnext
     command: ["nginx-entrypoint.sh"]
     environment:
-      BACKEND: backend:8000
-      SOCKETIO: websocket:9000
+      BACKEND: erpnext-backend:8000
+      SOCKETIO: erpnext-websocket:9000
       FRAPPE_SITE_NAME_HEADER: frontend
       UPSTREAM_REAL_IP_ADDRESS: 127.0.0.1
       UPSTREAM_REAL_IP_HEADER: X-Forwarded-For
@@ -97,12 +112,13 @@ services:
       PROXY_READ_TIMEOUT: 120
       CLIENT_MAX_BODY_SIZE: 50m
     ports:
-      - "8180:8080"
+      - "127.0.0.1:8180:8080"
     depends_on:
-      - backend
-      - websocket
+      - erpnext-backend
+      - erpnext-websocket
+    restart: unless-stopped
 
 volumes:
-  db-data:
-  sites:
-  logs:
+  erpnext-db:
+  erpnext-sites:
+  erpnext-logs:

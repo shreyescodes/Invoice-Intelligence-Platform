@@ -126,6 +126,7 @@ server, then update `database-url`. Documents in Blob Storage have versioning an
 iip migrate                    # apply migrations
 iip seed [--process]           # demo data (skips if invoices already exist)
 iip sync-vendors               # pull the supplier master from the ERP now
+iip erpnext-setup              # book the demo company, suppliers and POs into ERPNext (safe to re-run)
 iip train-anomaly [--from-db]  # retrain and save the anomaly model
 iip check-policy [FILE]        # compile a policy file and report every error (default: POLICY_FILE)
 iip create-user --email … --name … --role admin|approver|clerk|viewer --password-env VAR
