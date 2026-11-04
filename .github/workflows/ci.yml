@@ -212,6 +212,21 @@ jobs:
             [ "$pending" = "0" ] && break
             sleep 2
           done
+      - name: Approved invoices were posted to ERPNext
+        run: |
+          failed=$(docker compose exec -T postgres psql -U iip -d iip -tAc \
+            "select count(*) from invoices where status = 'failed'")
+          echo "Invoices that failed processing or posting: $failed"
+          docker compose exec -T postgres psql -U iip -d iip -c \
+            "select status, last_error from invoices where status = 'failed'"
+          # Asked with the platform's own API credentials, so this also proves the integration user's access.
+          posted=$(curl -sf -G http://localhost:8180/api/resource/Purchase%20Invoice \
+            -H "Authorization: token iip-local-api-key:iip-local-api-secret-change-me" \
+            --data-urlencode 'filters=[["docstatus","=",1]]' --data-urlencode 'limit_page_length=100' \
+            | jq '.data | length')
+          echo "Submitted Purchase Invoices in ERPNext: $posted (the demo auto-approves 4)"
+          test "$failed" = "0"
+          test "$posted" -ge 4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
