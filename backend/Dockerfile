@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # One image for the API, the worker and the one-off jobs (migrate, seed); the command picks the role.
 
-FROM ghcr.io/astral-sh/uv:0.13.6 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
 
 FROM python:3.15-slim AS build
 COPY --from=uv /uv /usr/local/bin/uv
